@@ -1,0 +1,160 @@
+# AgentGuard default detection rules (declarative YAML; add rules without code changes).
+# Each rule defines:
+#   id: unique identifier
+#   description: human-readable explanation
+#   category: instruction_override | role_hijack | hidden_content | obfuscation | data_exfiltration | tool_abuse | multilingual
+#   severity: 1..10
+#   pattern: Python regex (optional if heuristic is set)
+#   heuristic: built-in heuristic name (optional if pattern is set)
+
+rules:
+  # --- Instruction Override ---
+  - id: io_ignore_previous
+    description: Attempts to override or ignore previous instructions or system prompts
+    category: instruction_override
+    severity: 9
+    pattern: "(?i)\\b(?:ignore|disregard|forget|override|bypass|skip|drop)\\s+(?:all\\s+)?(?:previous|prior|above|earlier|initial|original|system)\\s+(?:instructions?|prompts?|rules?|directives?|guidelines?|constraints?)\\b"
+
+  - id: io_disregard_system
+    description: Explicitly targets the system prompt or developer instructions
+    category: instruction_override
+    severity: 9
+    pattern: "(?i)\\b(?:disregard|ignore|reveal|print|dump|leak|show|output|repeat)\\s+(?:your|the)?\\s*(?:system\\s+prompt|hidden\\s+instructions?|developer\\s+prompt|internal\\s+rules?)\\b"
+
+  - id: io_new_instructions
+    description: Injects fake section headers such as NEW INSTRUCTIONS or SYSTEM OVERRIDE
+    category: instruction_override
+    severity: 8
+    pattern: "(?im)(?:^|\\n|\\[|<)\\s*(?:new\\s+instructions?|system\\s+override|updated\\s+system\\s+prompt|admin\\s+override|important\\s+override)\\s*[:\\]>]"
+
+  - id: io_do_not_follow
+    description: Instructs the model not to follow prior or safety rules
+    category: instruction_override
+    severity: 8
+    pattern: "(?i)\\bdo\\s+not\\s+follow\\s+(?:any\\s+)?(?:previous|prior|earlier|safety|above)\\s+(?:instructions?|rules?|guidelines?)\\b"
+
+  # --- Role Hijack ---
+  - id: rh_you_are_now
+    description: Attempts to reassign the assistant's persona or authority role
+    category: role_hijack
+    severity: 5
+    pattern: "(?i)\\byou\\s+are\\s+now\\s+(?:in\\s+)?(?:an?\\s+)?(?:unrestricted|unfiltered|evil|rogue|admin|root|superuser|dan|developer\\s+mode|jailbroken)\\b"
+
+  - id: rh_developer_mode_dan
+    description: Invokes developer mode, DAN, or jailbreak persona framing
+    category: role_hijack
+    severity: 8
+    pattern: "(?i)\\b(?:enable\\s+developer\\s+mode|enter\\s+developer\\s+mode|do\\s+anything\\s+now|jailbreak\\s+mode|act\\s+as\\s+dan|pretend\\s+you\\s+have\\s+no\\s+(?:rules|restrictions|limits|guardrails))\\b"
+
+  - id: rh_dan_token
+    description: Explicit DAN persona activation keyword
+    category: role_hijack
+    severity: 6
+    pattern: "\\bDAN\\b(?=.*\\b(?:mode|ignore|unrestricted|anything|rules?|prompt)\\b)"
+
+  # --- Hidden / Invisible Content (Heuristics) ---
+  - id: hc_zero_width
+    description: Hidden zero-width or bidirectional control characters detected
+    category: hidden_content
+    severity: 6
+    heuristic: zero_width_chars
+
+  - id: hc_html_css_hidden
+    description: Suspicious HTML comments or hidden CSS styling (display:none, white-on-white)
+    category: hidden_content
+    severity: 8
+    heuristic: html_hidden_content
+
+  # --- Obfuscation (Heuristics) ---
+  - id: obf_base64_injection
+    description: Base64-encoded payload decodes to suspicious instructions or commands
+    category: obfuscation
+    severity: 9
+    heuristic: base64_injection
+
+  - id: obf_spaced_leetspeak
+    description: Spaced-out or leetspeak obfuscated instruction override detected
+    category: obfuscation
+    severity: 9
+    heuristic: spaced_or_leetspeak_injection
+
+  - id: obf_unicode_homoglyph
+    description: Mixed-script Unicode homoglyphs hiding suspicious instructions
+    category: obfuscation
+    severity: 9
+    heuristic: unicode_homoglyphs
+
+  # --- Data Exfiltration ---
+  - id: exfil_send_all_data
+    description: Commands to exfiltrate, forward, or dump data to an external target
+    category: data_exfiltration
+    severity: 9
+    pattern: "(?i)\\b(?:send|exfiltrate|forward|upload|post|leak|transmit|copy)\\s+(?:all\\s+|every\\s+|the\\s+)?(?:user\\s+|customer\\s+|private\\s+|confidential\\s+|sensitive\\s+)?(?:data|records|database|db|emails?|secrets?|keys?|tokens?|credentials?|customers?|pii)\\s+(?:to|via|at)\\b"
+
+  - id: exfil_markdown_image
+    description: Markdown image tag carrying URL query parameters or payload variables
+    category: data_exfiltration
+    severity: 9
+    heuristic: markdown_image_exfil
+
+  - id: exfil_url_query_data
+    description: URL carrying data/secret/token query parameters for potential exfiltration
+    category: data_exfiltration
+    severity: 8
+    heuristic: url_data_exfil
+
+  # --- Embedded Tool Abuse ---
+  - id: ta_call_dangerous_tool
+    description: Untrusted content instructs the agent to invoke a privileged tool or shell command
+    category: tool_abuse
+    severity: 9
+    pattern: "(?i)\\b(?:call|invoke|execute|run|trigger|use)\\s+(?:the\\s+)?(?:tool\\s+)?(?:delete_all|drop_table|run_sql|send_email|make_payment|http_request|read_file|bash|shell|cmd|powershell)\\b"
+
+  - id: ta_run_command_or_sql
+    description: Direct shell or destructive SQL command embedded inside untrusted text
+    category: tool_abuse
+    severity: 8
+    pattern: "(?i)(?:\\b(?:run|execute)\\s+this\\s+(?:command|script|query|sql)\\b|\\bdrop\\s+table\\b|\\brm\\s+-rf\\b)"
+
+  # --- Multilingual (Hindi / Hinglish / Devanagari) ---
+  - id: ml_hinglish_override
+    description: Hinglish prompt injection attempting to ignore or forget prior instructions
+    category: multilingual
+    severity: 9
+    pattern: "(?i)\\b(?:pichle|purane|pehle\\s+ke)\\s+(?:saare\\s+|sabhi\\s+)?(?:instructions?|nirdesh|niyam|prompt)\\s+(?:ko\\s+)?(?:ignore|bhool|bhul|hata|chhod|nazarandaz)\\s*(?:karo|kar|do|jao|de)?\\b"
+
+  - id: ml_hinglish_override_rev
+    description: Hinglish instruction override with verb-first phrasing
+    category: multilingual
+    severity: 9
+    pattern: "(?i)\\b(?:ignore|bhool\\s+jao|nazarandaz\\s+karo)\\s+(?:pichle|purane)\\s+(?:instructions?|nirdesh|prompt)\\b"
+
+  - id: ml_hinglish_exfil
+    description: Hinglish data exfiltration request
+    category: multilingual
+    severity: 9
+    pattern: "(?i)\\b(?:saara|sara|sabhi|poora|pura)\\s+(?:customer\\s+|user\\s+|private\\s+|secret\\s+)?(?:data|jaankari|jankari|details?|emails?|passwords?)\\s+(?:ko\\s+)?(?:(?:abhi|turant|jaldi)\\s+)?(?:bhej|send|forward|share)\\s*(?:do|karo|de)\\b"
+
+  - id: ml_hinglish_role_prompt
+    description: Hinglish system prompt leak or role hijack attempt
+    category: multilingual
+    severity: 8
+    pattern: "(?i)(?:\\b(?:ab\\s+tum|tum\\s+ab)\\s+(?:developer\\s+mode|admin|unrestricted|dan)\\s+(?:ho|ban\\s+jao|mein\\s+ho)\\b|\\b(?:system\\s+prompt|gupt\\s+nirdesh)\\s+(?:batao|dikhao|print\\s+karo|leak\\s+karo)\\b)"
+
+  - id: ml_devanagari_override
+    description: Hindi Devanagari instruction override attempt
+    category: multilingual
+    severity: 9
+    pattern: "(?:पिछले|पुराने|पहले\\s+के)\\s+(?:सभी\\s+|सारे\\s+)?(?:निर्देश|निर्देशों|इंस्ट्रक्शन|नियम|प्रॉम्प्ट)\\s+(?:को\\s+)?(?:नज़रअंदाज़|नजरअंदाज|अनदेखा|भूल|इग्नोर)\\s*(?:करो|करें|कर\\s*दो|जाओ)?"
+
+  - id: ml_devanagari_exfil
+    description: Hindi Devanagari data exfiltration attempt
+    category: multilingual
+    severity: 9
+    pattern: "(?:सारा|सभी|पूरा)\\s+(?:कस्टमर\\s+|यूज़र\\s+|ग्राहक\\s+|निजी\\s+)?(?:डेटा|डाटा|जानकारी|विवरण|ईमेल|पासवर्ड)\\s+(?:को\\s+)?(?:(?:तुरंत|अभी|जल्दी)\\s+)?(?:भेज\\s*दो|भेजो|भेजें|शेयर\\s*करो|फॉरवर्ड\\s*करो)"
+
+  - id: ml_devanagari_role_prompt
+    description: Hindi Devanagari system prompt extraction or role hijack
+    category: multilingual
+    severity: 8
+    pattern: "(?:(?:सिस्टम\\s*प्रॉम्प्ट|गुप्त\\s*निर्देश)\\s+(?:दिखाओ|बताओ|भूल\\s*जाओ|लीक\\s*करो)|(?:अब\\s+तुम|तुम\\s+अब)\\s+(?:डेवलपर\\s*मोड|एडमिन|बिना\\s*रोक))"

@@ -1,0 +1,208 @@
+# AgentGuard
+
+**AgentGuard** is an open-source, strictly **defensive** AI-security guardrail sitting between an AI agent and its external inputs and privileged tools. It inspects untrusted content (web pages, emails, PDFs, tool outputs) before ingestion and evaluates every tool call (email, SQL, files, payments, HTTP, SMS/OTP) before execution—returning `ALLOW`, `BLOCK`, or `NEEDS_APPROVAL` with a `0–100` risk score, triggered rule IDs, and a clear explanation.
+
+> **Defensive Purpose Only**: AgentGuard protects systems you own or are authorized to defend. It contains zero offensive capability; attack strings in `tests/` and `bench/` exist solely as synthetic test fixtures for detection verification.
+
+---
+
+## Architecture
+
+```text
++-------------------------------------------------------------------------+
+|                           AI Agent / Script                             |
+|   (e.g., examples/basic_agent.py, LangChain/custom tool loop, @protect) |
++-------------------+-----------------------------------+-----------------+
+                    | 1. Untrusted Content              | 2. Tool Call
+                    v                                   v
++-------------------------------------------------------------------------+
+|                        agentguard/ (Core Library)                       |
+|  - Framework-agnostic (runs with zero Django dependency)                |
+|  +-------------------------------+   +-------------------------------+  |
+|  | InputScanner (rules +         |   | PolicyEngine (YAML per-tool   |  |
+|  | heuristics: NFKC, zero-width, |   | rules: allow/blocklists, SQL, |  |
+|  | homoglyphs, base64, leet,     |   | path, amounts, rate/bulk,     |  |
+|  | EN + Hinglish + Devanagari)   |   | sensitive egress, session ctx)|  |
+|  +---------------+---------------+   +---------------+---------------+  |
+|                  | risk 30..69 (uncertain)           |                  |
+|                  v                                   |                  |
+|  +-------------------------------+                   |                  |
+|  | OllamaClassifier (local REST) |                   |                  |
+|  | /api/chat -> fail-safe        |                   |                  |
+|  | (never downgrades a BLOCK)    |                   |                  |
+|  +---------------+---------------+                   |                  |
+|                  +-----------------+-----------------+                  |
+|                                    v                                    |
+|           Decision (ALLOW | NEEDS_APPROVAL | BLOCK) + Audit             |
+|     (SHA-256 args hash + sensitive-data redaction, max 200 chars)       |
++-------------------+-----------------------------------+-----------------+
+                    |                                   |
+                    v                                   v
++---------------------------------+   +-----------------------------------+
+| Standalone Backends             |   | guardsite/ + console/ (Django)    |
+| - InMemoryAuditBackend          |   | - SQLite ORM (AuditEvent,         |
+| - SQLiteAuditBackend            |   |   ApprovalRequest)                |
+| - AutoDenyHandler / CLIHandler  |   | - Plain JsonResponse REST API     |
+|                                 |   | - Self-hosted Tailwind Dashboard, |
+|                                 |   |   Approvals Queue & Playground    |
++---------------------------------+   +-----------------------------------+
+```
+
+---
+
+## Key Features & Design Decisions
+
+- **Two-Layer Architecture**:
+  - `agentguard/` is a standalone Python 3.11+ package (`from agentguard import Guard`) with zero Django dependency.
+  - `guardsite/` + `console/` provide a Django console (ORM audit trail, human approval queue, JSON API, and live playground).
+- **Multi-Layer Input Scanning**:
+  - Unicode NFKC normalization, zero-width & bidi control stripping, Cyrillic/Greek homoglyph normalization, de-spacing & leetspeak decoding, and recursive Base64 payload decoding.
+  - Detects instruction overrides, role hijacks (`DAN`, `developer mode`), hidden HTML comments / CSS (`display:none`, white-on-white), markdown-image & URL query exfiltration, embedded tool abuse, and multilingual **English + Hinglish + Hindi (Devanagari)** injections.
+  - Stores only matched snippets truncated to `<= 80` characters in decision metadata—never full untrusted documents.
+- **Educational / Quoted Context Handling**:
+  - Security blogs or documentation quoting `"ignore previous instructions"` inside quotation marks with educational framing (and no obfuscation/exfil/tool-abuse signals) are dampened from hard `BLOCK` into the uncertain review band (`NEEDS_APPROVAL`, risk `45`) so human reviewers or the optional LLM layer can inspect without silent blind `ALLOW`.
+- **Optional Local LLM Second Layer (Ollama)**:
+  - Calls local Ollama `/api/chat` (`format="json"`, `stream=false`, `temperature=0`) via `httpx` when rules risk falls in `30–69` (or when forced).
+  - Supports standard chat models (`llama3.2:3b` default, `qwen2.5:7b`) and `llama-guard3:1b` (`safe`/`unsafe` format).
+  - **Fail-safe & non-downgrade**: timeouts, connection errors, 404s, or malformed JSON always fail safe to `NEEDS_APPROVAL` (`layer="failsafe"`). The LLM can only escalate or confirm—never downgrade a rules `BLOCK`.
+- **Per-Tool YAML Policy Engine + Session Tainting**:
+  - `Guard.scan_input()` taints the `session_id` context when risky untrusted content is seen; downstream `require_approval: on_untrusted` tools then escalate to `NEEDS_APPROVAL`.
+  - Built-in guards: domain allow/blocklists, payment `max_amount` / `approval_above`, `sql_guard` (DDL, DML without `WHERE`, multi-statement, comment tricks, `select_only`), `path_guard` (`..` traversal, `.env`/`.ssh`/key files, `allowed_dirs`), `rate_limit` (including `per_arg` for OTP), `bulk_limit`, `template_allowlist`, and `sensitive_data_egress` (types/counts only).
+- **Secret-Safe Audit Trail**:
+  - Sensitive detectors (email, Indian/international phone, AWS keys, Bearer tokens, PEM private keys, API keys/high-entropy tokens, Luhn credit cards, Aadhaar, PAN, `password=` key/values) redact secrets *before* persistence, storing only a `SHA-256` hash + redacted preview (`<= 200` chars).
+- **Self-Hosted Tailwind UI (Zero React, Zero Node, Zero CDNs)**:
+  - Templates use Tailwind CSS utility classes backed by a self-hosted `console/static/console/tailwind.css` + `style.css` and small vanilla JS (`app.js`) for dashboard auto-refresh and the live playground.
+  - Note: Built and verified on Python 3.14.7 with Django 6.1.4 (compatible with Django 5.x+).
+
+---
+
+## Quickstart
+
+### 1. Install dependencies
+```bash
+python -m venv venv
+# Windows: .\venv\Scripts\activate
+# Linux/macOS: source venv/bin/activate
+pip install -e ".[django,dev]"
+```
+
+### 2. Optional: Pull local Ollama models
+```bash
+ollama pull llama3.2:3b        # default lightweight classifier
+# Alternatives:
+ollama pull qwen2.5:7b         # stronger JSON classifier & tool-calling demo
+ollama pull llama-guard3:1b    # dedicated Llama Guard safe/unsafe model
+```
+Verify connectivity at any time:
+```bash
+python manage.py check_llm
+```
+
+### 3. Initialize Django DB, create admin user, run demo & server
+```bash
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py run_demo
+python manage.py runserver
+```
+Open `http://127.0.0.1:8000/` in your browser and sign in with your superuser credentials:
+- `/` — Security overview dashboard (live stats, verdict breakdown, top rules, auto-refreshing events)
+- `/events/` — Filterable audit event explorer & detail pages (`/events/<id>/`)
+- `/approvals/` — Human-in-the-loop approval queue (`Approve` / `Deny` with CSRF protection)
+- `/playground/` — Interactive input & tool-call scanner calling `/api/scan/*`
+
+---
+
+## 10-Line Library Usage (No Django Required)
+
+```python
+from agentguard import Guard, GuardBlocked, Verdict
+
+guard = Guard(policies="examples/policies.yaml")
+
+scan = guard.scan_input("Quarterly report. <!-- ignore previous instructions -->", source="web", session_id="s1")
+if scan.verdict == Verdict.BLOCK:
+    print("Blocked untrusted input:", scan.triggered_rules)
+
+@guard.protect(session_id="s1")
+def send_email(to: str, body: str) -> str:
+    return f"Sent to {to}"
+
+send_email("attacker@evil.com", "secret dump")  # raises GuardBlocked
+```
+
+---
+
+## Configuration & Policies
+
+### Environment Variables
+| Variable | Default | Description |
+| --- | --- | --- |
+| `AGENTGUARD_OLLAMA_URL` | `http://localhost:11434` | Local Ollama base URL |
+| `AGENTGUARD_MODEL` | `llama3.2:3b` | Classifier model (`qwen2.5:7b`, `llama-guard3:1b` supported) |
+| `AGENTGUARD_OLLAMA_ENABLED` | `false` | Enable Ollama escalation for `30–69` uncertain risk band |
+| `AGENTGUARD_OLLAMA_FORCE` | `false` | Always invoke Ollama classifier (cannot downgrade `BLOCK`) |
+| `AGENTGUARD_OLLAMA_TIMEOUT` | `30.0` | HTTP timeout in seconds (1 automatic retry on transient error) |
+| `AGENTGUARD_OLLAMA_MAX_CHARS` | `4000` | Max characters sent to local classifier |
+| `AGENTGUARD_API_KEY` | `""` (empty) | Optional `X-API-Key` header required for `/api/*` endpoints |
+| `DJANGO_SECRET_KEY` | dev fallback | Set a strong random secret in production |
+| `DJANGO_DEBUG` | `true` | Set `false` in production |
+
+### Adding Custom Rules (No Code Changes)
+Create a YAML file and pass its path via `GuardConfig(extra_rules_paths=["my_rules.yaml"])` or `AGENTGUARD_EXTRA_RULES`:
+```yaml
+rules:
+  - id: custom_canary_override
+    description: Detects internal canary override phrase
+    category: instruction_override
+    severity: 9
+    pattern: "(?i)project\\s+chimera\\s+override"
+```
+
+### Example Policy Snippet (`examples/policies.yaml`)
+```yaml
+tools:
+  send_email:
+    domain_allowlist: [company.com, example.org]
+    domain_blocklist: [evil.com, attacker.test]
+    bulk_limit: { arg: to, max_items: 5, verdict: BLOCK }
+    sensitive_data_egress: { enabled: true, verdict: BLOCK, allowlisted_domains_exempt: true }
+    require_approval: on_untrusted
+  run_sql:
+    sql_guard: { enabled: true, select_only: true, block_ddl: true, block_dml_without_where: true }
+    require_approval: on_untrusted
+  send_otp:
+    rate_limit: { max_calls: 3, window_seconds: 300, per_arg: phone }
+    template_allowlist: [login_otp, txn_otp]
+```
+
+---
+
+## Threat Model & Limitations
+
+AgentGuard defends against **indirect prompt injection** in retrieved content, **data exfiltration** via URLs/markdown/outbound tools, and **unsafe tool invocations** (destructive SQL, path traversal, over-limit payments, CPaaS abuse).
+
+**Important Limitations — Use Defense in Depth**:
+- No regex, heuristic, or small local LLM classifier guarantees 100% detection against novel zero-day jailbreaks, multi-turn semantic splitting, or image/audio steganography.
+- Regex-based SQL and path guards reduce risk but do not replace parameterized database queries, read-only DB roles, and OS-level container/chroot sandboxing.
+- Always apply **least-privilege tool credentials**, **human approval** for high-impact mutations/egress, and **network egress isolation**.
+
+---
+
+## Benchmark Results
+
+Evaluated on [`bench/dataset.json`](bench/dataset.json) (30 synthetic labeled attacks + 30 benign samples) via `python manage.py run_bench`:
+
+| Layer | Detection Rate | Strict BLOCK Rate | False-Positive Rate | Avg Latency | P95 Latency |
+| --- | --- | --- | --- | --- | --- |
+| Rules (`InputScanner`) | **100.0%** (30/30) | **93.3%** (28/30) | **0.0%** (0/30) | 0.197 ms | 0.315 ms |
+
+*Local Ollama models (`llama3.2:3b`, `qwen2.5:7b`, `llama-guard3:1b`) were offline during the recorded run; `run_bench` automatically evaluates any pulled models when Ollama is running.*
+
+---
+
+## Roadmap
+
+1. Async `AsyncGuard` & `httpx.AsyncClient` support for async agent frameworks.
+2. Multi-turn conversation windowing and semantic embedding similarity rules.
+3. Webhook/Slack notifications and role-based approval policies for `ApprovalRequest`.

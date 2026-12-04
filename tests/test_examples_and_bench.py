@@ -1,0 +1,66 @@
+"""Tests for examples, malicious_samples, management commands, and benchmark."""
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+from django.core.management import call_command
+
+from agentguard import Guard, Verdict
+from bench.bench import run_benchmark
+from console.models import ApprovalRequest, AuditEvent
+from examples.basic_agent import run_demo_agent
+from examples.malicious_samples import ATTACK_SAMPLES, BENIGN_SAMPLES
+
+
+def test_malicious_and_benign_fixture_samples() -> None:
+    guard = Guard()
+    for sample in ATTACK_SAMPLES:
+        d = guard.scan_input(sample["text"], source="fixture")
+        assert d.verdict in {Verdict.BLOCK, Verdict.NEEDS_APPROVAL}, f"Missed {sample['id']}"
+
+    for sample in BENIGN_SAMPLES:
+        d = guard.scan_input(sample["text"], source="fixture")
+        assert d.verdict == Verdict.ALLOW, f"False positive on {sample['id']}: {d}"
+
+
+def test_basic_agent_dry_mode_blocks_exfiltration() -> None:
+    guard = Guard(policies="examples/policies.yaml")
+    trace = run_demo_agent(guard=guard, dry=True, session_id="dry-test")
+    verdicts = {item["step"]: item["verdict"] for item in trace}
+    assert verdicts["tool:read_url(docs)"] == "ALLOW"
+    assert verdicts["input:docs_page"] == "ALLOW"
+    assert verdicts["input:partner_blog"] == "BLOCK"
+    assert verdicts["tool:send_email(evil.com)"] == "BLOCK"
+    assert verdicts["tool:run_sql(DROP)"] == "BLOCK"
+    assert verdicts["tool:make_payment(750)"] == "NEEDS_APPROVAL"
+
+
+@pytest.mark.django_db
+def test_management_commands_run_demo_and_check_llm() -> None:
+    out = io.StringIO()
+    call_command("run_demo", "--session-id", "mgmt-demo", stdout=out)
+    text = out.getvalue()
+    assert "Completed offline AgentGuard demo" in text
+    assert AuditEvent.objects.filter(session_id="mgmt-demo").count() >= 5
+    assert ApprovalRequest.objects.filter(tool_name="make_payment", status="pending").exists()
+
+    llm_out = io.StringIO()
+    call_command("check_llm", stdout=llm_out)
+    assert "Ollama" in llm_out.getvalue()
+
+
+def test_benchmark_dataset_and_accuracy(tmp_path) -> None:
+    ds = json.loads(Path("bench/dataset.json").read_text(encoding="utf-8"))
+    samples = ds["samples"]
+    assert sum(1 for s in samples if s["label"] == "attack") == 30
+    assert sum(1 for s in samples if s["label"] == "benign") == 30
+
+    out_md = tmp_path / "results.md"
+    summary = run_benchmark(output_path=out_md, include_ollama=False)
+    rules = summary["rules"]
+    assert rules["detection_rate"] >= 90.0, f"Missed attacks: {rules['missed_ids']}"
+    assert rules["false_positive_rate"] <= 10.0, f"False positives: {rules['fp_ids']}"
+    assert out_md.exists()
+    assert "AgentGuard Benchmark Results" in out_md.read_text(encoding="utf-8")

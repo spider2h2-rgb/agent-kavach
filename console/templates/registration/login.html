@@ -1,0 +1,32 @@
+{% extends "console/base.html" %}
+
+{% block title %}Sign In · AgentGuard{% endblock %}
+
+{% block content %}
+<div class="max-w-md mx-auto mt-12">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg">
+    <h1 class="text-xl font-semibold text-slate-100 mb-1">Sign in to AgentGuard</h1>
+    <p class="text-sm text-slate-400 mb-6">Inspect audit logs, review pending approvals, and test guardrails.</p>
+
+    {% if form.errors %}
+      <div class="mb-4 px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
+        Invalid username or password. Please try again.
+      </div>
+    {% endif %}
+
+    <form method="post" class="space-y-4">
+      {% csrf_token %}
+      <div>
+        <label for="id_username" class="block text-xs font-medium text-slate-300 mb-1">Username</label>
+        <input type="text" name="username" id="id_username" required autofocus class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm">
+      </div>
+      <div>
+        <label for="id_password" class="block text-xs font-medium text-slate-300 mb-1">Password</label>
+        <input type="password" name="password" id="id_password" required class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm">
+      </div>
+      <input type="hidden" name="next" value="{{ next }}">
+      <button type="submit" class="w-full py-2 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm cursor-pointer border-0">Sign In</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

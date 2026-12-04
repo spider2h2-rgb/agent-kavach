@@ -1,0 +1,108 @@
+{% extends "console/base.html" %}
+
+{% block title %}Events · AgentGuard{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-semibold text-slate-100">Audit Events</h1>
+  <p class="text-sm text-slate-400">Filterable history of input scans and tool-call decisions (secrets redacted).</p>
+</div>
+
+<form method="get" class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-6 grid grid-cols-1 md:grid-cols-6 gap-3 text-sm">
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Verdict</label>
+    <select name="verdict" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs">
+      <option value="">All verdicts</option>
+      <option value="ALLOW" {% if filters.verdict == "ALLOW" %}selected{% endif %}>ALLOW</option>
+      <option value="NEEDS_APPROVAL" {% if filters.verdict == "NEEDS_APPROVAL" %}selected{% endif %}>NEEDS_APPROVAL</option>
+      <option value="BLOCK" {% if filters.verdict == "BLOCK" %}selected{% endif %}>BLOCK</option>
+    </select>
+  </div>
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Tool</label>
+    <select name="tool" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs">
+      <option value="">All tools</option>
+      {% for t in tools %}
+        <option value="{{ t }}" {% if filters.tool == t %}selected{% endif %}>{{ t }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">From Date</label>
+    <input type="date" name="date_from" value="{{ filters.date_from }}" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">To Date</label>
+    <input type="date" name="date_to" value="{{ filters.date_to }}" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Search</label>
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="rule, explanation, session..." class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs">
+  </div>
+  <div class="flex items-end gap-2">
+    <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer border-0">Filter</button>
+    <a href="{% url 'console:events' %}" class="px-3 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs no-underline">Reset</a>
+  </div>
+</form>
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-950/60 text-xs text-slate-400 uppercase">
+        <tr>
+          <th class="px-4 py-3">ID</th>
+          <th class="px-4 py-3">Time</th>
+          <th class="px-4 py-3">Session</th>
+          <th class="px-4 py-3">Type</th>
+          <th class="px-4 py-3">Target</th>
+          <th class="px-4 py-3">Verdict</th>
+          <th class="px-4 py-3">Risk</th>
+          <th class="px-4 py-3">Rules</th>
+          <th class="px-4 py-3">Preview</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for ev in page_obj %}
+        <tr class="hover:bg-slate-800/40">
+          <td class="px-4 py-3 text-xs"><a href="{% url 'console:event_detail' ev.pk %}" class="text-sky-400 hover:underline no-underline">#{{ ev.pk }}</a></td>
+          <td class="px-4 py-3 text-xs text-slate-400 whitespace-nowrap">{{ ev.timestamp|date:"Y-m-d H:i:s" }}</td>
+          <td class="px-4 py-3 text-xs font-mono text-slate-400">{{ ev.session_id|default:"-" }}</td>
+          <td class="px-4 py-3 text-xs text-slate-300">{{ ev.event_type }}</td>
+          <td class="px-4 py-3 text-xs font-mono text-slate-200">{{ ev.tool_name|default:ev.source|default:"-" }}</td>
+          <td class="px-4 py-3">
+            {% if ev.verdict == "ALLOW" %}
+              <span class="badge-allow">ALLOW</span>
+            {% elif ev.verdict == "NEEDS_APPROVAL" %}
+              <span class="badge-approval">NEEDS_APPROVAL</span>
+            {% else %}
+              <span class="badge-block">BLOCK</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-xs font-semibold">{{ ev.risk_score }}</td>
+          <td class="px-4 py-3 text-xs text-slate-300">{{ ev.triggered_rules|join:", "|default:"-" }}</td>
+          <td class="px-4 py-3 text-xs font-mono text-slate-400 max-w-xs truncate">{{ ev.redacted_preview|default:"-" }}</td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="9" class="px-4 py-8 text-center text-sm text-slate-500">No matching events found.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if page_obj.paginator.num_pages > 1 %}
+<div class="mt-4 flex items-center justify-between text-xs text-slate-400">
+  <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} total)</span>
+  <div class="flex gap-2">
+    {% if page_obj.has_previous %}
+      <a href="?page={{ page_obj.previous_page_number }}&verdict={{ filters.verdict }}&tool={{ filters.tool }}&q={{ filters.q }}" class="px-3 py-1.5 rounded bg-slate-800 text-slate-200 no-underline">Previous</a>
+    {% endif %}
+    {% if page_obj.has_next %}
+      <a href="?page={{ page_obj.next_page_number }}&verdict={{ filters.verdict }}&tool={{ filters.tool }}&q={{ filters.q }}" class="px-3 py-1.5 rounded bg-slate-800 text-slate-200 no-underline">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

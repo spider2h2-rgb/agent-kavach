@@ -1,0 +1,40 @@
+name: AgentGuard CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-bench:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[django,dev]"
+
+      - name: Django system check
+        run: python manage.py check
+
+      - name: Run test suite (offline unit & integration tests)
+        run: pytest -v -m "not ollama"
+
+      - name: Run rules benchmark
+        run: python manage.py run_bench

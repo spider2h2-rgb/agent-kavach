@@ -1,0 +1,141 @@
+{% extends "console/base.html" %}
+
+{% block title %}Dashboard · AgentGuard{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-semibold text-slate-100">Security Overview</h1>
+    <p class="text-sm text-slate-400">Real-time input scans, tool-call policy enforcement, and human approvals.</p>
+  </div>
+  <div class="flex items-center gap-3 text-xs">
+    <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+      <input type="checkbox" id="auto-refresh-toggle" class="rounded" checked>
+      <span>Auto-refresh (5s)</span>
+    </label>
+    <span id="refresh-status" class="text-slate-500">Live</span>
+  </div>
+</div>
+
+<!-- Stat Cards -->
+<div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6" id="dashboard-stats" data-stats-url="{% url 'console:api_stats' %}" data-events-url="{% url 'console:api_events' %}">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs font-medium text-slate-400 uppercase tracking-wide">Total Scans</div>
+    <div class="text-3xl font-bold text-slate-100 mt-1" id="stat-total">{{ stats.total }}</div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs font-medium text-rose-400 uppercase tracking-wide">Blocked</div>
+    <div class="text-3xl font-bold text-rose-400 mt-1" id="stat-blocked">{{ stats.blocked_count }}</div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs font-medium text-amber-400 uppercase tracking-wide">Pending Approvals</div>
+    <div class="text-3xl font-bold text-amber-400 mt-1" id="stat-pending">{{ pending_approvals_count }}</div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs font-medium text-sky-400 uppercase tracking-wide">Avg Risk Score</div>
+    <div class="text-3xl font-bold text-sky-400 mt-1" id="stat-avg-risk">{{ stats.avg_risk }}</div>
+  </div>
+</div>
+
+<!-- Breakdown & Top Rules -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-sm font-semibold text-slate-200 mb-4">Verdict Breakdown</h2>
+    <div class="space-y-3 text-sm">
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-emerald-400 font-medium">ALLOW</span>
+          <span class="text-slate-400">{{ stats.allow_count }} ({{ allow_pct }}%)</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+          <div class="h-full bg-emerald-500 rounded-full" style="width: {{ allow_pct }}%"></div>
+        </div>
+      </div>
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-amber-400 font-medium">NEEDS_APPROVAL</span>
+          <span class="text-slate-400">{{ stats.needs_approval_count }} ({{ approval_pct }}%)</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+          <div class="h-full bg-amber-500 rounded-full" style="width: {{ approval_pct }}%"></div>
+        </div>
+      </div>
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-rose-400 font-medium">BLOCK</span>
+          <span class="text-slate-400">{{ stats.blocked_count }} ({{ block_pct }}%)</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+          <div class="h-full bg-rose-500 rounded-full" style="width: {{ block_pct }}%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-sm font-semibold text-slate-200 mb-4">Top Triggered Rules</h2>
+    {% if stats.top_rules %}
+      <ul class="space-y-2 text-sm">
+        {% for item in stats.top_rules %}
+          <li class="flex items-center justify-between py-1 border-b border-slate-800/70">
+            <code class="text-xs text-slate-200 bg-slate-950 px-2 py-0.5 rounded">{{ item.rule }}</code>
+            <span class="text-xs font-semibold text-slate-300">{{ item.count }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="text-sm text-slate-500">No rules triggered yet. Run the demo or Playground to generate events.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Recent Events -->
+<div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+  <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+    <h2 class="text-sm font-semibold text-slate-200">Recent Guardrail Events</h2>
+    <a href="{% url 'console:events' %}" class="text-xs text-sky-400 hover:underline no-underline">View all events &rarr;</a>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-950/60 text-xs text-slate-400 uppercase">
+        <tr>
+          <th class="px-4 py-3">Time</th>
+          <th class="px-4 py-3">Type</th>
+          <th class="px-4 py-3">Target</th>
+          <th class="px-4 py-3">Verdict</th>
+          <th class="px-4 py-3">Risk</th>
+          <th class="px-4 py-3">Layer</th>
+          <th class="px-4 py-3">Explanation</th>
+        </tr>
+      </thead>
+      <tbody id="recent-events-body" class="divide-y divide-slate-800">
+        {% for ev in recent_events %}
+        <tr class="hover:bg-slate-800/40">
+          <td class="px-4 py-3 text-xs text-slate-400 whitespace-nowrap">
+            <a href="{% url 'console:event_detail' ev.pk %}" class="text-sky-400 hover:underline no-underline">{{ ev.timestamp|date:"Y-m-d H:i:s" }}</a>
+          </td>
+          <td class="px-4 py-3 text-xs text-slate-300">{{ ev.event_type }}</td>
+          <td class="px-4 py-3 text-xs font-mono text-slate-200">{{ ev.tool_name|default:ev.source|default:"-" }}</td>
+          <td class="px-4 py-3">
+            {% if ev.verdict == "ALLOW" %}
+              <span class="badge-allow">ALLOW</span>
+            {% elif ev.verdict == "NEEDS_APPROVAL" %}
+              <span class="badge-approval">NEEDS_APPROVAL</span>
+            {% else %}
+              <span class="badge-block">BLOCK</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-xs font-semibold text-slate-200">{{ ev.risk_score }}</td>
+          <td class="px-4 py-3 text-xs text-slate-400">{{ ev.layer }}</td>
+          <td class="px-4 py-3 text-xs text-slate-300 max-w-md truncate">{{ ev.explanation }}</td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="7" class="px-4 py-8 text-center text-sm text-slate-500">No audit events recorded yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

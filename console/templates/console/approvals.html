@@ -1,0 +1,84 @@
+{% extends "console/base.html" %}
+
+{% block title %}Approvals · AgentGuard{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-semibold text-slate-100">Human Approval Queue</h1>
+  <p class="text-sm text-slate-400">Review tool calls flagged as NEEDS_APPROVAL before execution.</p>
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden mb-8">
+  <div class="px-5 py-4 border-b border-slate-800">
+    <h2 class="text-sm font-semibold text-amber-400">Pending Requests ({{ pending_requests|length }})</h2>
+  </div>
+  {% if pending_requests %}
+  <div class="divide-y divide-slate-800">
+    {% for req in pending_requests %}
+    <div class="p-5 flex flex-wrap items-start justify-between gap-4">
+      <div class="space-y-1 max-w-2xl">
+        <div class="flex items-center gap-3">
+          <span class="font-mono text-sm font-semibold text-slate-100">{{ req.tool_name }}</span>
+          <span class="badge-approval">PENDING</span>
+          <span class="text-xs text-slate-400">Risk {{ req.event.risk_score }}/100</span>
+        </div>
+        <p class="text-xs text-slate-300">{{ req.event.explanation }}</p>
+        <pre class="text-xs font-mono bg-slate-950 border border-slate-800 rounded p-2 text-slate-300 overflow-x-auto">{{ req.redacted_args|default:"{}" }}</pre>
+        <div class="text-xs text-slate-500">Created {{ req.created_at|date:"Y-m-d H:i:s" }} &middot; <a href="{% url 'console:event_detail' req.event.pk %}" class="text-sky-400 hover:underline no-underline">Event #{{ req.event.pk }}</a></div>
+      </div>
+      <div class="flex items-center gap-2">
+        <form method="post" action="{% url 'console:approval_decide' req.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="approve">
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer border-0">Approve</button>
+        </form>
+        <form method="post" action="{% url 'console:approval_decide' req.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="deny">
+          <button type="submit" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer border-0">Deny</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="p-6 text-center text-sm text-slate-500">No pending approval requests.</div>
+  {% endif %}
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+  <div class="px-5 py-4 border-b border-slate-800">
+    <h2 class="text-sm font-semibold text-slate-200">Decision History</h2>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-950/60 text-xs text-slate-400 uppercase">
+        <tr>
+          <th class="px-4 py-3">ID</th>
+          <th class="px-4 py-3">Tool</th>
+          <th class="px-4 py-3">Status</th>
+          <th class="px-4 py-3">Decided By</th>
+          <th class="px-4 py-3">Decided At</th>
+          <th class="px-4 py-3">Redacted Args</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for req in history_requests %}
+        <tr>
+          <td class="px-4 py-3 text-xs">#{{ req.pk }}</td>
+          <td class="px-4 py-3 text-xs font-mono text-slate-200">{{ req.tool_name }}</td>
+          <td class="px-4 py-3 text-xs font-semibold uppercase">{{ req.status }}</td>
+          <td class="px-4 py-3 text-xs text-slate-300">{{ req.decided_by|default:"system" }}</td>
+          <td class="px-4 py-3 text-xs text-slate-400">{{ req.decided_at|date:"Y-m-d H:i:s"|default:"-" }}</td>
+          <td class="px-4 py-3 text-xs font-mono text-slate-400 max-w-xs truncate">{{ req.redacted_args|default:"-" }}</td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="6" class="px-4 py-6 text-center text-sm text-slate-500">No historical decisions yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
