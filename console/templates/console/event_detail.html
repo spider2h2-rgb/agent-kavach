@@ -11,7 +11,13 @@
   <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
     <div>
       <h1 class="text-xl font-semibold text-slate-100">Audit Event #{{ event.pk }}</h1>
-      <p class="text-xs text-slate-400">{{ event.timestamp|date:"Y-m-d H:i:s T" }} &middot; Session: <span class="font-mono">{{ event.session_id|default:"default" }}</span></p>
+      <p class="text-xs text-slate-400">{{ event.timestamp|date:"Y-m-d H:i:s T" }} &middot; Session:
+        {% if event.session_id %}
+          <a href="{% url 'console:session_detail' event.session_id %}" class="font-mono text-sky-400 hover:underline no-underline">{{ event.session_id }}</a>
+        {% else %}
+          <span class="font-mono">default</span>
+        {% endif %}
+      </p>
     </div>
     <div>
       {% if event.verdict == "ALLOW" %}

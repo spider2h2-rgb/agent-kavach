@@ -12,9 +12,11 @@ class AuditEvent(models.Model):
 
     EVENT_INPUT_SCAN = "input_scan"
     EVENT_TOOL_CALL = "tool_call"
+    EVENT_OUTPUT_SCAN = "output_scan"
     EVENT_TYPE_CHOICES = [
         (EVENT_INPUT_SCAN, "Input Scan"),
         (EVENT_TOOL_CALL, "Tool Call"),
+        (EVENT_OUTPUT_SCAN, "Output Scan"),
     ]
 
     VERDICT_ALLOW = "ALLOW"

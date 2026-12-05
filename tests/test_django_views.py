@@ -185,7 +185,7 @@ def test_self_hosted_tailwind_no_cdn_and_all_classes_defined() -> None:
         for cls_attr in re.findall(r'class="([^"]*)"', cleaned):
             for cls_name in cls_attr.split():
                 # Skip JS hook classes that are purely selectors
-                if cls_name in {"preset-input", "preset-tool"}:
+                if cls_name in {"preset-input", "preset-tool", "preset-output"}:
                     continue
                 used_classes.add(cls_name)
 

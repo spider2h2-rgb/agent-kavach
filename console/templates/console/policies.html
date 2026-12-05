@@ -1,0 +1,83 @@
+{% extends "console/base.html" %}
+
+{% block title %}Policies & Rules · AgentGuard{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-semibold text-slate-100">Policies &amp; Detection Rules</h1>
+  <p class="text-sm text-slate-400">Edit, validate, and dry-run YAML tool policies (<code class="text-xs font-mono text-slate-300">{{ policy_path }}</code>).</p>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8" id="policies-root" data-dry-run-url="{% url 'console:policies_dry_run' %}">
+  <!-- YAML Editor -->
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-semibold text-slate-200">Tool Policy YAML</h2>
+      {% if not user.is_staff %}
+        <span class="text-xs text-amber-400">Read-only (staff required to save)</span>
+      {% endif %}
+    </div>
+    <form method="post" class="space-y-3">
+      {% csrf_token %}
+      <textarea id="policy-yaml-editor" name="policy_yaml" rows="18" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs font-mono">{{ policy_yaml }}</textarea>
+      <div class="flex items-center gap-3">
+        {% if user.is_staff %}
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer border-0">Validate &amp; Save Policy</button>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+
+  <!-- Dry-Run Tester -->
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-sm font-semibold text-slate-200 mb-3">Dry-Run Policy Check (Without Saving)</h2>
+    <div class="space-y-3 text-sm">
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Tool Name</label>
+        <input type="text" id="dry-tool-name" value="send_email" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs font-mono">
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Tool Arguments (JSON)</label>
+        <textarea id="dry-tool-args" rows="5" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs font-mono">{"to": "attacker@evil.com", "body": "Hello"}</textarea>
+      </div>
+      <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+        <input type="checkbox" id="dry-untrusted-seen" class="rounded">
+        <span>Simulate tainted session (untrusted_content_seen=true)</span>
+      </label>
+      <button type="button" id="dry-run-btn" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer border-0">Run Dry-Run Check</button>
+      <pre id="dry-run-result" class="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-200 overflow-x-auto">{}</pre>
+    </div>
+  </div>
+</div>
+
+<!-- Active Input Detection Rules -->
+<div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+  <div class="px-5 py-4 border-b border-slate-800">
+    <h2 class="text-sm font-semibold text-slate-200">Active Input Detection Rules ({{ rules|length }})</h2>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-950/60 text-xs text-slate-400 uppercase">
+        <tr>
+          <th class="px-4 py-3">Rule ID</th>
+          <th class="px-4 py-3">Category</th>
+          <th class="px-4 py-3">Severity</th>
+          <th class="px-4 py-3">Type</th>
+          <th class="px-4 py-3">Description</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for rule in rules %}
+        <tr class="hover:bg-slate-800/40">
+          <td class="px-4 py-3 text-xs font-mono text-slate-200">{{ rule.id }}</td>
+          <td class="px-4 py-3 text-xs text-slate-300">{{ rule.category }}</td>
+          <td class="px-4 py-3 text-xs font-semibold text-slate-200">{{ rule.severity }}/10</td>
+          <td class="px-4 py-3 text-xs text-slate-400">{% if rule.heuristic %}heuristic ({{ rule.heuristic }}){% else %}regex{% endif %}</td>
+          <td class="px-4 py-3 text-xs text-slate-300">{{ rule.description }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

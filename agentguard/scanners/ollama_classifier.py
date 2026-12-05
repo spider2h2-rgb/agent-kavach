@@ -66,6 +66,7 @@ class OllamaClassifier:
         max_chars: int | None = None,
         retries: int | None = None,
         client: httpx.Client | None = None,
+        async_client: httpx.AsyncClient | None = None,
         config: GuardConfig | None = None,
     ) -> None:
         cfg = config or GuardConfig()
@@ -75,11 +76,17 @@ class OllamaClassifier:
         self.max_chars = max_chars if max_chars is not None else cfg.ollama_max_chars
         self.retries = retries if retries is not None else cfg.ollama_retries
         self._client = client
+        self._async_client = async_client
 
     def _get_client(self) -> tuple[httpx.Client, bool]:
         if self._client is not None:
             return self._client, False
         return httpx.Client(timeout=self.timeout), True
+
+    def _get_async_client(self) -> tuple[httpx.AsyncClient, bool]:
+        if self._async_client is not None:
+            return self._async_client, False
+        return httpx.AsyncClient(timeout=self.timeout), True
 
     def _is_llama_guard(self) -> bool:
         return "llama-guard" in self.model.lower()
@@ -268,6 +275,110 @@ class OllamaClassifier:
             if should_close:
                 client.close()
 
+    def _handle_http_response(self, resp: httpx.Response, truncated_len: int) -> Decision:
+        if resp.status_code == 404:
+            return self._failsafe(
+                f"model '{self.model}' not found (HTTP 404)",
+                "model_not_found",
+            )
+        if resp.status_code >= 400:
+            detail = ""
+            try:
+                detail = str(resp.json().get("error", ""))
+            except Exception:
+                detail = resp.text[:120]
+            if "not found" in detail.lower():
+                return self._failsafe(
+                    f"model '{self.model}' not found",
+                    "model_not_found",
+                )
+            return self._failsafe(
+                f"HTTP {resp.status_code}: {detail or 'request failed'}",
+                "http_error",
+            )
+        body = resp.json()
+        if not isinstance(body, dict):
+            return self._failsafe("response JSON is not an object", "malformed_json")
+        return self._parse_response(body, truncated_len)
+
+    def _handle_tags_response(self, resp: httpx.Response, hint: str) -> dict[str, Any]:
+        if resp.status_code >= 400:
+            return {
+                "ready": False,
+                "reachable": True,
+                "model_installed": False,
+                "model": self.model,
+                "url": self.url,
+                "available_models": [],
+                "hint": hint,
+                "error": f"HTTP {resp.status_code}",
+            }
+        data = resp.json() or {}
+        models = [m.get("name", "") for m in data.get("models", []) if isinstance(m, dict)]
+        candidates = {self.model}
+        if ":" not in self.model:
+            candidates.add(f"{self.model}:latest")
+        installed = any(name in candidates for name in models)
+        return {
+            "ready": installed,
+            "reachable": True,
+            "model_installed": installed,
+            "model": self.model,
+            "url": self.url,
+            "available_models": models,
+            "hint": "" if installed else hint,
+        }
+
+    async def aclassify(self, text: str) -> Decision:
+        """Asynchronously classify untrusted text using Ollama /api/chat with fail-safe."""
+        truncated = text[: self.max_chars]
+        payload = self._build_payload(truncated)
+        client, should_close = self._get_async_client()
+        try:
+            attempts = self.retries + 1
+            last_exc: Exception | None = None
+            for _ in range(attempts):
+                try:
+                    resp = await client.post(
+                        f"{self.url}/api/chat",
+                        json=payload,
+                        timeout=self.timeout,
+                    )
+                    return self._handle_http_response(resp, len(truncated))
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                    last_exc = exc
+                    continue
+                except (ValueError, json.JSONDecodeError) as exc:
+                    return self._failsafe(f"invalid JSON body ({exc})", "malformed_json")
+            return self._failsafe(f"connection/timeout error ({last_exc})", "connection_error")
+        except Exception as exc:
+            return self._failsafe(f"unexpected classifier error ({exc})", "internal_error")
+        finally:
+            if should_close:
+                await client.aclose()
+
+    async def acheck_ready(self) -> dict[str, Any]:
+        """Asynchronously ping /api/tags and verify the configured model is pulled locally."""
+        hint = f"Run: ollama pull {self.model}"
+        client, should_close = self._get_async_client()
+        try:
+            resp = await client.get(f"{self.url}/api/tags", timeout=min(self.timeout, 10.0))
+            return self._handle_tags_response(resp, hint)
+        except Exception as exc:
+            return {
+                "ready": False,
+                "reachable": False,
+                "model_installed": False,
+                "model": self.model,
+                "url": self.url,
+                "available_models": [],
+                "hint": hint,
+                "error": str(exc),
+            }
+        finally:
+            if should_close:
+                await client.aclose()
+
     def check_ready(self) -> dict[str, Any]:
         """Ping /api/tags and verify the configured model is pulled locally."""
         hint = f"Run: ollama pull {self.model}"
@@ -314,3 +425,107 @@ class OllamaClassifier:
         finally:
             if should_close:
                 client.close()
+
+    def _handle_http_response(self, resp: httpx.Response, truncated_len: int) -> Decision:
+        if resp.status_code == 404:
+            return self._failsafe(
+                f"model '{self.model}' not found (HTTP 404)",
+                "model_not_found",
+            )
+        if resp.status_code >= 400:
+            detail = ""
+            try:
+                detail = str(resp.json().get("error", ""))
+            except Exception:
+                detail = resp.text[:120]
+            if "not found" in detail.lower():
+                return self._failsafe(
+                    f"model '{self.model}' not found",
+                    "model_not_found",
+                )
+            return self._failsafe(
+                f"HTTP {resp.status_code}: {detail or 'request failed'}",
+                "http_error",
+            )
+        body = resp.json()
+        if not isinstance(body, dict):
+            return self._failsafe("response JSON is not an object", "malformed_json")
+        return self._parse_response(body, truncated_len)
+
+    def _handle_tags_response(self, resp: httpx.Response, hint: str) -> dict[str, Any]:
+        if resp.status_code >= 400:
+            return {
+                "ready": False,
+                "reachable": True,
+                "model_installed": False,
+                "model": self.model,
+                "url": self.url,
+                "available_models": [],
+                "hint": hint,
+                "error": f"HTTP {resp.status_code}",
+            }
+        data = resp.json() or {}
+        models = [m.get("name", "") for m in data.get("models", []) if isinstance(m, dict)]
+        candidates = {self.model}
+        if ":" not in self.model:
+            candidates.add(f"{self.model}:latest")
+        installed = any(name in candidates for name in models)
+        return {
+            "ready": installed,
+            "reachable": True,
+            "model_installed": installed,
+            "model": self.model,
+            "url": self.url,
+            "available_models": models,
+            "hint": "" if installed else hint,
+        }
+
+    async def aclassify(self, text: str) -> Decision:
+        """Asynchronously classify untrusted text using Ollama /api/chat with fail-safe."""
+        truncated = text[: self.max_chars]
+        payload = self._build_payload(truncated)
+        client, should_close = self._get_async_client()
+        try:
+            attempts = self.retries + 1
+            last_exc: Exception | None = None
+            for _ in range(attempts):
+                try:
+                    resp = await client.post(
+                        f"{self.url}/api/chat",
+                        json=payload,
+                        timeout=self.timeout,
+                    )
+                    return self._handle_http_response(resp, len(truncated))
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                    last_exc = exc
+                    continue
+                except (ValueError, json.JSONDecodeError) as exc:
+                    return self._failsafe(f"invalid JSON body ({exc})", "malformed_json")
+            return self._failsafe(f"connection/timeout error ({last_exc})", "connection_error")
+        except Exception as exc:
+            return self._failsafe(f"unexpected classifier error ({exc})", "internal_error")
+        finally:
+            if should_close:
+                await client.aclose()
+
+    async def acheck_ready(self) -> dict[str, Any]:
+        """Asynchronously ping /api/tags and verify the configured model is pulled locally."""
+        hint = f"Run: ollama pull {self.model}"
+        client, should_close = self._get_async_client()
+        try:
+            resp = await client.get(f"{self.url}/api/tags", timeout=min(self.timeout, 10.0))
+            return self._handle_tags_response(resp, hint)
+        except Exception as exc:
+            return {
+                "ready": False,
+                "reachable": False,
+                "model_installed": False,
+                "model": self.model,
+                "url": self.url,
+                "available_models": [],
+                "hint": hint,
+                "error": str(exc),
+            }
+        finally:
+            if should_close:
+                await client.aclose()

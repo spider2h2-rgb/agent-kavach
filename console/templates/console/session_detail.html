@@ -1,0 +1,64 @@
+{% extends "console/base.html" %}
+
+{% block title %}Session {{ session_id }} · AgentGuard{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <a href="{% url 'console:sessions' %}" class="text-xs text-sky-400 hover:underline no-underline">&larr; Back to Sessions</a>
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-6 flex flex-wrap items-center justify-between gap-4">
+  <div>
+    <h1 class="text-xl font-semibold text-slate-100 font-mono">Session: {{ session_id }}</h1>
+    <p class="text-xs text-slate-400 mt-1">
+      Input scans: {{ session_ctx.input_scans }} &middot; Max input risk: {{ session_ctx.max_input_risk }}/100
+      {% if session_ctx.flagged_sources %} &middot; Flagged sources: {{ session_ctx.flagged_sources|join:", " }}{% endif %}
+    </p>
+  </div>
+  <div>
+    {% if session_ctx.untrusted_content_seen %}
+      <span class="badge-block">UNTRUSTED CONTENT SEEN (STRICT MODE)</span>
+    {% else %}
+      <span class="badge-allow">CLEAN SESSION</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="space-y-4">
+  {% for ev in events %}
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+      <div class="flex items-center gap-3 text-xs">
+        <span class="text-slate-500 font-mono">#{{ forloop.counter }}</span>
+        <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">{{ ev.event_type }}</span>
+        <span class="font-mono text-slate-300">{{ ev.tool_name|default:ev.source|default:"-" }}</span>
+        <span class="text-slate-500">{{ ev.timestamp|date:"Y-m-d H:i:s" }}</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-semibold text-slate-300">Risk {{ ev.risk_score }}/100</span>
+        {% if ev.verdict == "ALLOW" %}
+          <span class="badge-allow">ALLOW</span>
+        {% elif ev.verdict == "NEEDS_APPROVAL" %}
+          <span class="badge-approval">NEEDS_APPROVAL</span>
+        {% else %}
+          <span class="badge-block">BLOCK</span>
+        {% endif %}
+      </div>
+    </div>
+    <p class="text-xs text-slate-300 mb-2">{{ ev.explanation|default:"-" }}</p>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap gap-1">
+        {% for rule in ev.triggered_rules %}
+          <code class="text-xs bg-slate-950 border border-slate-800 px-2 py-0.5 rounded text-slate-300">{{ rule }}</code>
+        {% endfor %}
+      </div>
+      <a href="{% url 'console:event_detail' ev.pk %}" class="text-xs text-sky-400 hover:underline no-underline">Inspect event #{{ ev.pk }} &rarr;</a>
+    </div>
+  </div>
+  {% empty %}
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500">
+    No events found for this session.
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

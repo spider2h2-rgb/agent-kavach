@@ -3,9 +3,15 @@
 {% block title %}Events · AgentGuard{% endblock %}
 
 {% block content %}
-<div class="mb-6">
-  <h1 class="text-2xl font-semibold text-slate-100">Audit Events</h1>
-  <p class="text-sm text-slate-400">Filterable history of input scans and tool-call decisions (secrets redacted).</p>
+<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+  <div>
+    <h1 class="text-2xl font-semibold text-slate-100">Audit Events</h1>
+    <p class="text-sm text-slate-400">Filterable history of input, tool-call, and output decisions (secrets redacted).</p>
+  </div>
+  <div class="flex items-center gap-2 text-xs">
+    <a href="{% url 'console:api_events_export' %}?format=csv&verdict={{ filters.verdict }}&tool={{ filters.tool }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&q={{ filters.q }}" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 no-underline font-medium">Export CSV</a>
+    <a href="{% url 'console:api_events_export' %}?format=json&verdict={{ filters.verdict }}&tool={{ filters.tool }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&q={{ filters.q }}" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 no-underline font-medium">Export JSON</a>
+  </div>
 </div>
 
 <form method="get" class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-6 grid grid-cols-1 md:grid-cols-6 gap-3 text-sm">
@@ -66,7 +72,11 @@
         <tr class="hover:bg-slate-800/40">
           <td class="px-4 py-3 text-xs"><a href="{% url 'console:event_detail' ev.pk %}" class="text-sky-400 hover:underline no-underline">#{{ ev.pk }}</a></td>
           <td class="px-4 py-3 text-xs text-slate-400 whitespace-nowrap">{{ ev.timestamp|date:"Y-m-d H:i:s" }}</td>
-          <td class="px-4 py-3 text-xs font-mono text-slate-400">{{ ev.session_id|default:"-" }}</td>
+          <td class="px-4 py-3 text-xs font-mono text-slate-400">
+            {% if ev.session_id %}
+              <a href="{% url 'console:session_detail' ev.session_id %}" class="text-sky-400 hover:underline no-underline">{{ ev.session_id }}</a>
+            {% else %}-{% endif %}
+          </td>
           <td class="px-4 py-3 text-xs text-slate-300">{{ ev.event_type }}</td>
           <td class="px-4 py-3 text-xs font-mono text-slate-200">{{ ev.tool_name|default:ev.source|default:"-" }}</td>
           <td class="px-4 py-3">

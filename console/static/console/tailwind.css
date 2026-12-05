@@ -47,6 +47,7 @@ button, input, select, textarea { font-family: inherit; }
 .mt-6 { margin-top: 1.5rem; }
 .mt-12 { margin-top: 3rem; }
 .mb-1 { margin-bottom: 0.25rem; }
+.mb-2 { margin-bottom: 0.5rem; }
 .mb-3 { margin-bottom: 0.75rem; }
 .mb-4 { margin-bottom: 1rem; }
 .mb-6 { margin-bottom: 1.5rem; }
@@ -56,6 +57,7 @@ button, input, select, textarea { font-family: inherit; }
 .p-4 { padding: 1rem; }
 .p-5 { padding: 1.25rem; }
 .p-6 { padding: 1.5rem; }
+.p-8 { padding: 2rem; }
 .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
 .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
 .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
@@ -88,6 +90,7 @@ button, input, select, textarea { font-family: inherit; }
 .bg-emerald-500 { background-color: #10b981; }
 .bg-emerald-500\/10 { background-color: rgba(16, 185, 129, 0.1); }
 .bg-emerald-500\/15 { background-color: rgba(16, 185, 129, 0.15); }
+.bg-amber-600 { background-color: #d97706; }
 .bg-amber-500 { background-color: #f59e0b; }
 .bg-amber-500\/10 { background-color: rgba(245, 158, 11, 0.1); }
 .bg-amber-500\/20 { background-color: rgba(245, 158, 11, 0.2); }
@@ -100,6 +103,7 @@ button, input, select, textarea { font-family: inherit; }
 .hover\:bg-slate-800\/40:hover { background-color: rgba(30, 41, 59, 0.4); }
 .hover\:bg-slate-700:hover { background-color: #334155; }
 .hover\:bg-emerald-500:hover { background-color: #10b981; }
+.hover\:bg-amber-500:hover { background-color: #f59e0b; }
 .hover\:bg-rose-500:hover { background-color: #f43f5e; }
 .hover\:bg-sky-500:hover { background-color: #0ea5e9; }
 

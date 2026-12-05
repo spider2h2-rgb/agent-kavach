@@ -84,6 +84,7 @@
   if (pgRoot) {
     var inputApi = pgRoot.getAttribute("data-input-api");
     var toolApi = pgRoot.getAttribute("data-tool-api");
+    var outputApi = pgRoot.getAttribute("data-output-api");
     var resultJson = document.getElementById("pg-result-json");
     var verdictBadge = document.getElementById("pg-verdict-badge");
 
@@ -109,6 +110,30 @@
         if (argsBox) argsBox.value = btn.getAttribute("data-args") || "{}";
       });
     });
+
+    document.querySelectorAll(".preset-output").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var box = document.getElementById("pg-output-text");
+        if (box) box.value = btn.getAttribute("data-text") || "";
+      });
+    });
+
+    var scanOutputBtn = document.getElementById("pg-scan-output-btn");
+    if (scanOutputBtn && outputApi) {
+      scanOutputBtn.addEventListener("click", function () {
+        var text = (document.getElementById("pg-output-text") || {}).value || "";
+        var sessionId = (document.getElementById("pg-session") || {}).value || "playground-1";
+        fetch(outputApi, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text, session_id: sessionId }),
+        })
+          .then(function (r) { return r.json(); })
+          .then(showResult)
+          .catch(function (err) { showResult({ error: String(err) }); });
+      });
+    }
 
     var scanInputBtn = document.getElementById("pg-scan-input-btn");
     if (scanInputBtn) {
@@ -152,5 +177,48 @@
           .catch(function (err) { showResult({ error: String(err) }); });
       });
     }
+  }
+
+  // Policies dry-run tester
+  var policiesRoot = document.getElementById("policies-root");
+  var dryRunBtn = document.getElementById("dry-run-btn");
+  if (policiesRoot && dryRunBtn) {
+    var dryRunUrl = policiesRoot.getAttribute("data-dry-run-url");
+    dryRunBtn.addEventListener("click", function () {
+      var yamlText = (document.getElementById("policy-yaml-editor") || {}).value || "";
+      var toolName = (document.getElementById("dry-tool-name") || {}).value || "";
+      var rawArgs = (document.getElementById("dry-tool-args") || {}).value || "{}";
+      var untrustedSeen = Boolean((document.getElementById("dry-untrusted-seen") || {}).checked);
+      var outEl = document.getElementById("dry-run-result");
+      var csrfInput = document.querySelector('input[name="csrfmiddlewaretoken"]');
+      var parsedArgs;
+      try {
+        parsedArgs = JSON.parse(rawArgs);
+      } catch (e) {
+        if (outEl) outEl.textContent = JSON.stringify({ error: "Invalid JSON: " + e.message }, null, 2);
+        return;
+      }
+      fetch(dryRunUrl, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": csrfInput ? csrfInput.value : "",
+        },
+        body: JSON.stringify({
+          yaml_text: yamlText,
+          tool_name: toolName,
+          args: parsedArgs,
+          untrusted_content_seen: untrustedSeen,
+        }),
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (outEl) outEl.textContent = JSON.stringify(data, null, 2);
+        })
+        .catch(function (err) {
+          if (outEl) outEl.textContent = JSON.stringify({ error: String(err) }, null, 2);
+        });
+    });
   }
 })();

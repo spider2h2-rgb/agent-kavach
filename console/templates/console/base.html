@@ -20,6 +20,8 @@
         <nav class="flex flex-wrap items-center gap-1 text-sm">
           <a href="{% url 'console:dashboard' %}" class="px-3 py-1.5 rounded-lg no-underline {% if active_nav == 'dashboard' %}bg-slate-800 text-slate-100 font-medium{% else %}text-slate-400 hover:text-slate-100 hover:bg-slate-800/60{% endif %}">Dashboard</a>
           <a href="{% url 'console:events' %}" class="px-3 py-1.5 rounded-lg no-underline {% if active_nav == 'events' %}bg-slate-800 text-slate-100 font-medium{% else %}text-slate-400 hover:text-slate-100 hover:bg-slate-800/60{% endif %}">Events</a>
+          <a href="{% url 'console:sessions' %}" class="px-3 py-1.5 rounded-lg no-underline {% if active_nav == 'sessions' %}bg-slate-800 text-slate-100 font-medium{% else %}text-slate-400 hover:text-slate-100 hover:bg-slate-800/60{% endif %}">Sessions</a>
+          <a href="{% url 'console:policies' %}" class="px-3 py-1.5 rounded-lg no-underline {% if active_nav == 'policies' %}bg-slate-800 text-slate-100 font-medium{% else %}text-slate-400 hover:text-slate-100 hover:bg-slate-800/60{% endif %}">Policies</a>
           <a href="{% url 'console:approvals' %}" class="px-3 py-1.5 rounded-lg no-underline flex items-center gap-2 {% if active_nav == 'approvals' %}bg-slate-800 text-slate-100 font-medium{% else %}text-slate-400 hover:text-slate-100 hover:bg-slate-800/60{% endif %}">
             <span>Approvals</span>
             {% if pending_approvals_count %}

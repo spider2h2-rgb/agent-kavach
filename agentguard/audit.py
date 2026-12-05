@@ -55,7 +55,7 @@ class AuditEventRecord(BaseModel):
     id: int | str | None = None
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     session_id: str = ""
-    event_type: Literal["input_scan", "tool_call"]
+    event_type: Literal["input_scan", "tool_call", "output_scan"]
     tool_name: str = ""
     source: str = ""
     args_hash: str = ""

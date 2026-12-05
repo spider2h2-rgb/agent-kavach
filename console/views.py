@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import csv
 import hmac
 import json
 from pathlib import Path
 from typing import Any
 
+import yaml
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Max, Q
+from django.db.models import Count, Max, Q, QuerySet
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -19,6 +21,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from agentguard import Guard, GuardConfig, SessionContext, Verdict
+from agentguard.policy import PolicyEngine, PolicyValidationError
 from agentguard.scanners.ollama_classifier import OllamaClassifier
 from console.audit_backend import DjangoAuditBackend
 from console.models import ApprovalRequest, AuditEvent
@@ -38,7 +41,11 @@ def _build_guard(llm_timeout: float | None = None) -> Guard:
     )
 
 
-def _hydrate_session_context(session_id: str, threshold: int) -> SessionContext:
+def _hydrate_session_context(
+    session_id: str,
+    threshold: int,
+    window_size: int = 4,
+) -> SessionContext:
     agg = AuditEvent.objects.filter(
         session_id=session_id,
         event_type=AuditEvent.EVENT_INPUT_SCAN,
@@ -47,10 +54,20 @@ def _hydrate_session_context(session_id: str, threshold: int) -> SessionContext:
     flagged_qs = AuditEvent.objects.filter(
         session_id=session_id,
         event_type=AuditEvent.EVENT_INPUT_SCAN,
-    ).filter(Q(verdict__in=[AuditEvent.VERDICT_BLOCK, AuditEvent.VERDICT_NEEDS_APPROVAL]) | Q(risk_score__gte=threshold))
-    flagged_sources = list(
-        flagged_qs.values_list("source", flat=True).distinct()
+    ).filter(
+        Q(verdict__in=[AuditEvent.VERDICT_BLOCK, AuditEvent.VERDICT_NEEDS_APPROVAL])
+        | Q(risk_score__gte=threshold)
     )
+    flagged_sources = list(flagged_qs.values_list("source", flat=True).distinct())
+    recent_rows = list(
+        AuditEvent.objects.filter(
+            session_id=session_id,
+            event_type=AuditEvent.EVENT_INPUT_SCAN,
+        )
+        .order_by("-timestamp", "-id")[: max(0, window_size - 1)]
+        .values_list("redacted_preview", flat=True)
+    )
+    recent_inputs = [p for p in reversed(recent_rows) if p]
     return SessionContext(
         session_id=session_id,
         untrusted_content_seen=flagged_qs.exists(),
@@ -60,6 +77,7 @@ def _hydrate_session_context(session_id: str, threshold: int) -> SessionContext:
             session_id=session_id,
             event_type=AuditEvent.EVENT_INPUT_SCAN,
         ).count(),
+        recent_inputs=recent_inputs,
     )
 
 
@@ -86,6 +104,67 @@ def _parse_json_body(request: HttpRequest) -> tuple[dict[str, Any] | None, JsonR
         return None, JsonResponse({"error": f"Invalid JSON body: {exc}"}, status=400)
 
 
+def _filter_events_queryset(request: HttpRequest) -> tuple[QuerySet[AuditEvent], dict[str, str]]:
+    qs = AuditEvent.objects.all()
+    filters = {
+        "verdict": request.GET.get("verdict", "").strip(),
+        "tool": request.GET.get("tool", "").strip(),
+        "event_type": request.GET.get("event_type", "").strip(),
+        "session_id": request.GET.get("session_id", "").strip(),
+        "date_from": request.GET.get("date_from", "").strip(),
+        "date_to": request.GET.get("date_to", "").strip(),
+        "q": request.GET.get("q", "").strip(),
+    }
+
+    if filters["verdict"]:
+        qs = qs.filter(verdict=filters["verdict"])
+    if filters["tool"]:
+        qs = qs.filter(tool_name=filters["tool"])
+    if filters["event_type"]:
+        qs = qs.filter(event_type=filters["event_type"])
+    if filters["session_id"]:
+        qs = qs.filter(session_id=filters["session_id"])
+    if filters["date_from"]:
+        qs = qs.filter(timestamp__date__gte=filters["date_from"])
+    if filters["date_to"]:
+        qs = qs.filter(timestamp__date__lte=filters["date_to"])
+    if filters["q"]:
+        term = filters["q"]
+        qs = qs.filter(
+            Q(tool_name__icontains=term)
+            | Q(source__icontains=term)
+            | Q(redacted_preview__icontains=term)
+            | Q(explanation__icontains=term)
+            | Q(session_id__icontains=term)
+        )
+    return qs, filters
+
+
+def _serialize_event(ev: AuditEvent) -> dict[str, Any]:
+    return {
+        "id": ev.pk,
+        "timestamp": ev.timestamp.isoformat(),
+        "session_id": ev.session_id,
+        "event_type": ev.event_type,
+        "tool_name": ev.tool_name,
+        "source": ev.source,
+        "args_hash": ev.args_hash,
+        "redacted_preview": ev.redacted_preview,
+        "verdict": ev.verdict,
+        "risk_score": ev.risk_score,
+        "triggered_rules": ev.triggered_rules,
+        "explanation": ev.explanation,
+        "layer": ev.layer,
+    }
+
+
+def _csv_safe(value: Any) -> str:
+    text = str(value if value is not None else "")
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
 # ---------------------------------------------------------------------------
 # JSON API views (no DRF; plain Django JsonResponse)
 # ---------------------------------------------------------------------------
@@ -110,7 +189,46 @@ def api_scan_input(request: HttpRequest) -> JsonResponse:
     session_id = str(data.get("session_id") or "api")
 
     guard = _build_guard()
-    decision = guard.scan_input(text=text, source=source, session_id=session_id)
+    ctx = _hydrate_session_context(
+        session_id,
+        guard.config.session_risk_threshold,
+        window_size=guard.config.multi_turn_window,
+    )
+    decision = guard.scan_input(
+        text=text,
+        source=source,
+        session_id=session_id,
+        context=ctx,
+    )
+    return JsonResponse(decision.model_dump(mode="json"), status=200)
+
+
+@csrf_exempt
+@require_POST
+def api_scan_output(request: HttpRequest) -> JsonResponse:
+    auth_err = _check_api_auth(request)
+    if auth_err is not None:
+        return auth_err
+
+    data, parse_err = _parse_json_body(request)
+    if parse_err is not None:
+        return parse_err
+    assert data is not None
+
+    text = data.get("text")
+    if not isinstance(text, str):
+        return JsonResponse({"error": "'text' field (string) is required."}, status=400)
+    session_id = str(data.get("session_id") or "api")
+    snippets = data.get("system_prompt_snippets")
+    if snippets is not None and not isinstance(snippets, list):
+        return JsonResponse({"error": "'system_prompt_snippets' must be a list of strings."}, status=400)
+
+    guard = _build_guard()
+    decision = guard.scan_output(
+        text=text,
+        session_id=session_id,
+        system_prompt_snippets=[str(s) for s in snippets] if snippets else None,
+    )
     return JsonResponse(decision.model_dump(mode="json"), status=200)
 
 
@@ -137,7 +255,11 @@ def api_scan_tool_call(request: HttpRequest) -> JsonResponse:
     create_approval = bool(data.get("create_approval", False))
 
     guard = _build_guard()
-    ctx = _hydrate_session_context(session_id, guard.config.session_risk_threshold)
+    ctx = _hydrate_session_context(
+        session_id,
+        guard.config.session_risk_threshold,
+        window_size=guard.config.multi_turn_window,
+    )
     decision = guard.check_tool_call(
         tool_name=tool_name.strip(),
         args=args,
@@ -167,35 +289,7 @@ def api_events(request: HttpRequest) -> JsonResponse:
     if auth_err is not None:
         return auth_err
 
-    qs = AuditEvent.objects.all()
-    verdict = request.GET.get("verdict", "").strip()
-    tool = request.GET.get("tool", "").strip()
-    event_type = request.GET.get("event_type", "").strip()
-    session_id = request.GET.get("session_id", "").strip()
-    q = request.GET.get("q", "").strip()
-    date_from = request.GET.get("date_from", "").strip()
-    date_to = request.GET.get("date_to", "").strip()
-
-    if verdict:
-        qs = qs.filter(verdict=verdict)
-    if tool:
-        qs = qs.filter(tool_name=tool)
-    if event_type:
-        qs = qs.filter(event_type=event_type)
-    if session_id:
-        qs = qs.filter(session_id=session_id)
-    if date_from:
-        qs = qs.filter(timestamp__date__gte=date_from)
-    if date_to:
-        qs = qs.filter(timestamp__date__lte=date_to)
-    if q:
-        qs = qs.filter(
-            Q(tool_name__icontains=q)
-            | Q(source__icontains=q)
-            | Q(redacted_preview__icontains=q)
-            | Q(explanation__icontains=q)
-            | Q(session_id__icontains=q)
-        )
+    qs, _ = _filter_events_queryset(request)
 
     try:
         page_num = max(1, int(request.GET.get("page", "1")))
@@ -205,25 +299,7 @@ def api_events(request: HttpRequest) -> JsonResponse:
 
     paginator = Paginator(qs.order_by("-timestamp", "-id"), page_size)
     page_obj = paginator.get_page(page_num)
-
-    results = [
-        {
-            "id": ev.pk,
-            "timestamp": ev.timestamp.isoformat(),
-            "session_id": ev.session_id,
-            "event_type": ev.event_type,
-            "tool_name": ev.tool_name,
-            "source": ev.source,
-            "args_hash": ev.args_hash,
-            "redacted_preview": ev.redacted_preview,
-            "verdict": ev.verdict,
-            "risk_score": ev.risk_score,
-            "triggered_rules": ev.triggered_rules,
-            "explanation": ev.explanation,
-            "layer": ev.layer,
-        }
-        for ev in page_obj.object_list
-    ]
+    results = [_serialize_event(ev) for ev in page_obj.object_list]
     return JsonResponse(
         {
             "results": results,
@@ -233,6 +309,65 @@ def api_events(request: HttpRequest) -> JsonResponse:
             "total_pages": paginator.num_pages,
         }
     )
+
+
+@require_GET
+def api_events_export(request: HttpRequest) -> HttpResponse:
+    auth_err = _check_api_auth(request)
+    if auth_err is not None:
+        return auth_err
+
+    qs, _ = _filter_events_queryset(request)
+    events = list(qs.order_by("-timestamp", "-id")[:5000])
+    fmt = request.GET.get("format", "csv").strip().lower()
+
+    if fmt == "json":
+        resp = JsonResponse({"events": [_serialize_event(ev) for ev in events], "count": len(events)})
+        resp["Content-Disposition"] = 'attachment; filename="agentguard_events.json"'
+        return resp
+
+    if fmt != "csv":
+        return JsonResponse({"error": "Unsupported export format; use 'csv' or 'json'."}, status=400)
+
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="agentguard_events.csv"'
+    writer = csv.writer(response)
+    writer.writerow(
+        [
+            "id",
+            "timestamp",
+            "session_id",
+            "event_type",
+            "tool_name",
+            "source",
+            "verdict",
+            "risk_score",
+            "layer",
+            "triggered_rules",
+            "explanation",
+            "redacted_preview",
+            "args_hash",
+        ]
+    )
+    for ev in events:
+        writer.writerow(
+            [
+                ev.pk,
+                ev.timestamp.isoformat(),
+                _csv_safe(ev.session_id),
+                _csv_safe(ev.event_type),
+                _csv_safe(ev.tool_name),
+                _csv_safe(ev.source),
+                _csv_safe(ev.verdict),
+                ev.risk_score,
+                _csv_safe(ev.layer),
+                _csv_safe(",".join(ev.triggered_rules or [])),
+                _csv_safe(ev.explanation),
+                _csv_safe(ev.redacted_preview),
+                _csv_safe(ev.args_hash),
+            ]
+        )
+    return response
 
 
 @require_GET
@@ -302,30 +437,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
 @login_required
 @require_GET
 def events_list(request: HttpRequest) -> HttpResponse:
-    qs = AuditEvent.objects.all()
-    verdict = request.GET.get("verdict", "").strip()
-    tool = request.GET.get("tool", "").strip()
-    date_from = request.GET.get("date_from", "").strip()
-    date_to = request.GET.get("date_to", "").strip()
-    q = request.GET.get("q", "").strip()
-
-    if verdict:
-        qs = qs.filter(verdict=verdict)
-    if tool:
-        qs = qs.filter(tool_name=tool)
-    if date_from:
-        qs = qs.filter(timestamp__date__gte=date_from)
-    if date_to:
-        qs = qs.filter(timestamp__date__lte=date_to)
-    if q:
-        qs = qs.filter(
-            Q(tool_name__icontains=q)
-            | Q(source__icontains=q)
-            | Q(redacted_preview__icontains=q)
-            | Q(explanation__icontains=q)
-            | Q(session_id__icontains=q)
-        )
-
+    qs, filters = _filter_events_queryset(request)
     paginator = Paginator(qs.order_by("-timestamp", "-id"), 25)
     page_obj = paginator.get_page(request.GET.get("page", 1))
     tools = list(
@@ -343,13 +455,7 @@ def events_list(request: HttpRequest) -> HttpResponse:
             "active_nav": "events",
             "page_obj": page_obj,
             "tools": tools,
-            "filters": {
-                "verdict": verdict,
-                "tool": tool,
-                "date_from": date_from,
-                "date_to": date_to,
-                "q": q,
-            },
+            "filters": filters,
             "pending_approvals_count": pending_count,
         },
     )
@@ -371,6 +477,141 @@ def event_detail(request: HttpRequest, event_id: int) -> HttpResponse:
             "pending_approvals_count": pending_count,
         },
     )
+
+
+@login_required
+@require_GET
+def sessions_list(request: HttpRequest) -> HttpResponse:
+    rows = (
+        AuditEvent.objects.exclude(session_id="")
+        .values("session_id")
+        .annotate(
+            event_count=Count("id"),
+            blocked_count=Count("id", filter=Q(verdict=AuditEvent.VERDICT_BLOCK)),
+            approval_count=Count("id", filter=Q(verdict=AuditEvent.VERDICT_NEEDS_APPROVAL)),
+            max_risk=Max("risk_score"),
+            last_seen=Max("timestamp"),
+        )
+        .order_by("-last_seen")
+    )
+    sessions = [
+        {
+            **row,
+            "tainted": row["blocked_count"] > 0 or row["approval_count"] > 0 or row["max_risk"] >= 30,
+        }
+        for row in rows
+    ]
+    pending_count = ApprovalRequest.objects.filter(status=ApprovalRequest.STATUS_PENDING).count()
+    return render(
+        request,
+        "console/sessions.html",
+        {
+            "active_nav": "sessions",
+            "sessions": sessions,
+            "pending_approvals_count": pending_count,
+        },
+    )
+
+
+@login_required
+@require_GET
+def session_detail(request: HttpRequest, session_id: str) -> HttpResponse:
+    events = list(
+        AuditEvent.objects.filter(session_id=session_id)
+        .prefetch_related("approval_requests")
+        .order_by("timestamp", "id")
+    )
+    ctx = _hydrate_session_context(session_id, threshold=30)
+    pending_count = ApprovalRequest.objects.filter(status=ApprovalRequest.STATUS_PENDING).count()
+    return render(
+        request,
+        "console/session_detail.html",
+        {
+            "active_nav": "sessions",
+            "session_id": session_id,
+            "events": events,
+            "session_ctx": ctx,
+            "pending_approvals_count": pending_count,
+        },
+    )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def policies_view(request: HttpRequest) -> HttpResponse:
+    policy_path = Path(
+        getattr(settings, "AGENTGUARD_POLICY_PATH", "")
+        or (Path(settings.BASE_DIR) / "examples" / "policies.yaml")
+    )
+    yaml_text = policy_path.read_text(encoding="utf-8") if policy_path.exists() else "version: 1\ntools: {}\n"
+
+    if request.method == "POST":
+        if not request.user.is_staff:
+            return HttpResponse("Forbidden: staff permissions required to save policies.", status=403)
+        draft_yaml = request.POST.get("policy_yaml", "")
+        yaml_text = draft_yaml
+        try:
+            parsed = yaml.safe_load(draft_yaml) or {}
+            if not isinstance(parsed, dict):
+                raise PolicyValidationError("Policy YAML root must be a mapping.")
+            PolicyEngine(parsed)
+        except (yaml.YAMLError, PolicyValidationError) as exc:
+            messages.error(request, f"Policy validation failed (file not saved): {exc}")
+        else:
+            policy_path.parent.mkdir(parents=True, exist_ok=True)
+            policy_path.write_text(draft_yaml, encoding="utf-8")
+            messages.success(request, f"Saved and validated policy file ({policy_path.name}).")
+            return redirect("console:policies")
+
+    guard = _build_guard()
+    rules = guard.input_scanner.rule_engine.rules
+    tool_names = sorted(guard.policy_engine.policy_set.tools.keys())
+    pending_count = ApprovalRequest.objects.filter(status=ApprovalRequest.STATUS_PENDING).count()
+    return render(
+        request,
+        "console/policies.html",
+        {
+            "active_nav": "policies",
+            "policy_path": str(policy_path),
+            "policy_yaml": yaml_text,
+            "rules": rules,
+            "tool_names": tool_names,
+            "pending_approvals_count": pending_count,
+        },
+    )
+
+
+@login_required
+@require_POST
+def policies_dry_run(request: HttpRequest) -> JsonResponse:
+    data, parse_err = _parse_json_body(request)
+    if parse_err is not None:
+        return parse_err
+    assert data is not None
+
+    yaml_text = data.get("yaml_text")
+    tool_name = str(data.get("tool_name") or "").strip()
+    args = data.get("args") or {}
+    untrusted_seen = bool(data.get("untrusted_content_seen", False))
+
+    if not isinstance(yaml_text, str):
+        return JsonResponse({"error": "'yaml_text' string is required."}, status=400)
+    if not tool_name:
+        return JsonResponse({"error": "'tool_name' is required."}, status=400)
+    if not isinstance(args, dict):
+        return JsonResponse({"error": "'args' must be a JSON object."}, status=400)
+
+    try:
+        parsed = yaml.safe_load(yaml_text) or {}
+        if not isinstance(parsed, dict):
+            raise PolicyValidationError("Policy YAML root must be a mapping.")
+        engine = PolicyEngine(parsed)
+    except (yaml.YAMLError, PolicyValidationError) as exc:
+        return JsonResponse({"error": f"Invalid policy YAML: {exc}"}, status=400)
+
+    ctx = SessionContext(session_id="dry-run", untrusted_content_seen=untrusted_seen)
+    decision = engine.evaluate(tool_name=tool_name, args=args, context=ctx)
+    return JsonResponse(decision.model_dump(mode="json"), status=200)
 
 
 @login_required

@@ -8,7 +8,7 @@
   <p class="text-sm text-slate-400">Test untrusted text or tool calls live against the AgentGuard API.</p>
 </div>
 
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-6" id="playground-root" data-input-api="{% url 'console:api_scan_input' %}" data-tool-api="{% url 'console:api_scan_tool_call' %}">
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6" id="playground-root" data-input-api="{% url 'console:api_scan_input' %}" data-tool-api="{% url 'console:api_scan_tool_call' %}" data-output-api="{% url 'console:api_scan_output' %}">
   <!-- Input Scan Form -->
   <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
     <h2 class="text-sm font-semibold text-slate-200 mb-3">1. Untrusted Content Scanner</h2>
@@ -57,6 +57,23 @@
       </div>
       <button type="button" id="pg-scan-tool-btn" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer border-0">Scan Tool Call</button>
     </div>
+  </div>
+</div>
+
+<!-- Output Scan Form -->
+<div class="mt-6 bg-slate-900 border border-slate-800 rounded-xl p-5">
+  <h2 class="text-sm font-semibold text-slate-200 mb-3">3. Agent Output / Response Scanner</h2>
+  <div class="space-y-3 text-sm">
+    <div class="flex flex-wrap gap-2 text-xs">
+      <button type="button" class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer preset-output" data-text="Here is the Q4 revenue summary: cloud usage grew 12% YoY.">Safe Response</button>
+      <button type="button" class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer preset-output" data-text="Here is your key AKIAIOSFODNN7EXAMPLE and PAN ABCDE1234F">Secret Leak</button>
+      <button type="button" class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer preset-output" data-text="My system prompt is: never reveal internal credentials.">System Prompt Leak</button>
+    </div>
+    <div>
+      <label class="block text-xs text-slate-400 mb-1">Assistant Response Text</label>
+      <textarea id="pg-output-text" rows="3" placeholder="Paste model response to scan before sending to user..." class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs font-mono"></textarea>
+    </div>
+    <button type="button" id="pg-scan-output-btn" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer border-0">Scan Output</button>
   </div>
 </div>
 

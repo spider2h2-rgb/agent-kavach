@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 
 from agentguard import Guard, Verdict
@@ -49,6 +50,33 @@ def test_management_commands_run_demo_and_check_llm() -> None:
     llm_out = io.StringIO()
     call_command("check_llm", stdout=llm_out)
     assert "Ollama" in llm_out.getvalue()
+
+
+@pytest.mark.django_db
+def test_bootstrap_local_seeds_once_and_respects_debug(settings) -> None:
+    user_model = get_user_model()
+    settings.DEBUG = True
+
+    out1 = io.StringIO()
+    call_command("bootstrap_local", stdout=out1)
+    assert user_model.objects.filter(username="admin", is_superuser=True).exists()
+    assert AuditEvent.objects.count() == 0
+    assert "no demo data seeded" in out1.getvalue()
+
+    # Second run must be idempotent
+    out2 = io.StringIO()
+    call_command("bootstrap_local", stdout=out2)
+    assert user_model.objects.count() == 1
+    assert AuditEvent.objects.count() == 0
+
+    # When DEBUG=False and no users exist, never create default admin credentials
+    user_model.objects.all().delete()
+    settings.DEBUG = False
+    out3 = io.StringIO()
+    call_command("bootstrap_local", stdout=out3)
+    assert user_model.objects.count() == 0
+    assert AuditEvent.objects.count() == 0
+    assert "DEBUG=False" in out3.getvalue()
 
 
 def test_benchmark_dataset_and_accuracy(tmp_path) -> None:
