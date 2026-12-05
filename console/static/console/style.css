@@ -1,4 +1,4 @@
-/* Custom AgentGuard Console badges and input polish */
+/* Custom AgentGuard / Agent Kavach cyber-security theme & console components (zero external CDNs) */
 .badge-allow {
   display: inline-block;
   padding: 0.15rem 0.55rem;
@@ -40,18 +40,159 @@ input:focus, select:focus, textarea:focus {
   outline-offset: 1px;
 }
 
+.kavach-body {
+  background-color: #030712;
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.12), transparent 36%),
+    radial-gradient(circle at 88% 12%, rgba(56, 189, 248, 0.09), transparent 32%);
+}
+
+.kavach-header {
+  background-color: rgba(9, 14, 28, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.65);
+}
+
+.kavach-footer {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, #030712 100%);
+  border-top: 1px solid rgba(51, 65, 85, 0.65);
+}
+
+.auth-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 9999px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.auth-icon-btn:hover {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.75);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.25);
+  color: #ffffff;
+}
+
 .hero-card {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(15, 23, 42, 0.96) 55%, rgba(2, 6, 23, 0.98) 100%);
-  border: 1px solid rgba(16, 185, 129, 0.28);
-  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(15, 23, 42, 0.96) 52%, rgba(14, 165, 233, 0.1) 100%);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.6);
+}
+
+.surface-card {
+  background-color: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.7);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.45);
 }
 
 .feature-card {
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .feature-card:hover {
-  border-color: rgba(16, 185, 129, 0.45);
+  border-color: rgba(16, 185, 129, 0.5);
+  box-shadow: 0 12px 26px -12px rgba(16, 185, 129, 0.25);
+}
+
+.icon-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.65rem;
+  background-color: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #34d399;
+}
+
+.auth-card {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.97) 0%, rgba(2, 6, 23, 0.98) 100%);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  box-shadow: 0 20px 45px -15px rgba(0, 0, 0, 0.75), 0 0 28px -12px rgba(16, 185, 129, 0.25);
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border-radius: 0.65rem;
+  background-color: #020617;
+  border: 1px solid #1e293b;
+}
+
+.auth-tab {
+  display: block;
+  text-align: center;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #94a3b8;
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.auth-tab:hover {
+  color: #f1f5f9;
+}
+
+.auth-tab-active {
+  background-color: #059669;
+  color: #ffffff;
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.5rem;
+  background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  border: 0;
+  cursor: pointer;
+  transition: filter 0.18s ease, box-shadow 0.18s ease;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.1);
+  box-shadow: 0 6px 18px -6px rgba(16, 185, 129, 0.55);
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.5rem;
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.btn-secondary:hover {
+  background-color: #334155;
+  border-color: #475569;
 }
 
 .status-dot {
@@ -60,4 +201,5 @@ input:focus, select:focus, textarea:focus {
   height: 0.5rem;
   border-radius: 9999px;
   background-color: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
 }

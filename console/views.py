@@ -6,15 +6,19 @@ import csv
 import hmac
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
 import yaml
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import get_user_model, login
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.hashers import make_password
 from django.core.paginator import Paginator
+from django.db import IntegrityError, OperationalError, ProgrammingError
 from django.db.models import Count, Max, Q, QuerySet
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -26,7 +30,7 @@ from agentguard import AutonomousGuardedAgent, Decision, Guard, GuardConfig, Ses
 from agentguard.policy import PolicyEngine, PolicyValidationError
 from agentguard.scanners.ollama_classifier import OllamaClassifier
 from console.audit_backend import DjangoAuditBackend
-from console.models import ApprovalRequest, AuditEvent
+from console.models import ApprovalRequest, AuditEvent, KavachUser
 from console.ratelimit import get_client_ip, rate_limiter
 
 logger = logging.getLogger("agentguard.console")
@@ -148,6 +152,93 @@ class RateLimitedLoginView(auth_views.LoginView):
                 resp["Retry-After"] = str(retry_after)
                 return resp
         return super().post(request, *args, **kwargs)
+
+
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,150}$")
+
+
+@require_http_methods(["GET", "POST"])
+def register_view(request: HttpRequest) -> HttpResponse:
+    """Rate-limited user registration creating standard console accounts and syncing KavachUser."""
+    if request.user.is_authenticated:
+        return redirect("console:dashboard")
+
+    errors: list[str] = []
+    form_values = {"username": "", "email": ""}
+
+    if request.method == "POST":
+        if getattr(settings, "AGENTGUARD_RATE_LIMIT_ENABLED", True):
+            max_req, window = getattr(settings, "AGENTGUARD_LOGIN_RATE_LIMIT", (10, 300))
+            allowed, retry_after = rate_limiter.allow(
+                bucket="register",
+                client_ip=get_client_ip(request),
+                max_requests=max_req,
+                window_seconds=window,
+            )
+            if not allowed:
+                resp = HttpResponse(
+                    "Too many registration attempts. Please try again later.",
+                    status=429,
+                    content_type="text/plain",
+                )
+                resp["Retry-After"] = str(retry_after)
+                return resp
+
+        username = request.POST.get("username", "").strip()
+        email = request.POST.get("email", "").strip()
+        password = request.POST.get("password", "")
+        confirm_password = request.POST.get("confirm_password", "")
+        form_values = {"username": username, "email": email}
+
+        if not _USERNAME_RE.fullmatch(username):
+            errors.append("Username must be 3-150 characters (letters, digits, _, ., -).")
+        if not email or "@" not in email or "." not in email.split("@")[-1]:
+            errors.append("Please enter a valid email address.")
+        if len(password) < 8:
+            errors.append("Password must be at least 8 characters long.")
+        if password != confirm_password:
+            errors.append("Password and Confirm Password do not match.")
+
+        user_model = get_user_model()
+        if not errors:
+            if user_model.objects.filter(username__iexact=username).exists():
+                errors.append("That username is already taken.")
+            elif user_model.objects.filter(email__iexact=email).exists():
+                errors.append("An account with that email already exists.")
+            else:
+                try:
+                    if (
+                        KavachUser.objects.filter(username__iexact=username).exists()
+                        or KavachUser.objects.filter(email__iexact=email).exists()
+                    ):
+                        errors.append("That username or email is already registered.")
+                except (OperationalError, ProgrammingError):
+                    pass
+
+        if not errors:
+            user = user_model.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+            )
+            try:
+                KavachUser.objects.create(
+                    username=username,
+                    email=email,
+                    password_value=make_password(password),
+                )
+            except (OperationalError, ProgrammingError, IntegrityError):
+                pass
+
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            messages.success(request, f"Welcome {user.username}! Your Agent Kavach account is ready.")
+            return redirect("console:dashboard")
+
+    return render(
+        request,
+        "registration/register.html",
+        {"errors": errors, "form_values": form_values},
+    )
 
 
 def _parse_json_body(request: HttpRequest) -> tuple[dict[str, Any] | None, JsonResponse | None]:

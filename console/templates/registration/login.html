@@ -1,16 +1,31 @@
 {% extends "console/base.html" %}
 
-{% block title %}Sign In · AgentGuard{% endblock %}
+{% block title %}Sign In · Agent Kavach{% endblock %}
 
 {% block content %}
 <div class="max-w-md mx-auto mt-12">
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg">
-    <h1 class="text-xl font-semibold text-slate-100 mb-1">Sign in to AgentGuard</h1>
-    <p class="text-sm text-slate-400 mb-6">Inspect audit logs, review pending approvals, and test guardrails.</p>
+  <div class="auth-card rounded-xl p-6 space-y-4">
+    <div class="flex items-center gap-3">
+      <span class="icon-circle" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="M12 8v4M12 16h.01"/>
+        </svg>
+      </span>
+      <div>
+        <h1 class="text-xl font-semibold text-slate-100">Account Access</h1>
+        <p class="text-xs text-slate-400">Sign in or create an account for Agent Kavach Console.</p>
+      </div>
+    </div>
+
+    <div class="auth-tabs">
+      <a href="{% url 'login' %}" class="auth-tab auth-tab-active">Sign In</a>
+      <a href="{% url 'register' %}" class="auth-tab">Register</a>
+    </div>
 
     {% if form.errors %}
-      <div class="mb-4 px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
-        Invalid username or password. Please try again.
+      <div class="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
+        Invalid username/email or password. Please try again.
       </div>
     {% endif %}
 
@@ -25,10 +40,12 @@
         <input type="password" name="password" id="id_password" required class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm">
       </div>
       <input type="hidden" name="next" value="{{ next }}">
-      <button type="submit" class="w-full py-2 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm cursor-pointer border-0">Sign In</button>
+      <button type="submit" class="btn-primary w-full">Sign In</button>
     </form>
-    <div class="mt-4 text-center text-xs">
+
+    <div class="flex items-center justify-between text-xs">
       <a href="{% url 'console:home' %}" class="text-sky-400 hover:underline no-underline">&larr; Back to Home</a>
+      <a href="{% url 'register' %}" class="text-emerald-400 hover:underline no-underline">Need an account? Register &rarr;</a>
     </div>
   </div>
 </div>
