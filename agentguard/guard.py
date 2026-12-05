@@ -20,6 +20,7 @@ from agentguard.audit import (
 )
 from agentguard.config import GuardConfig
 from agentguard.decisions import Decision, Verdict
+from agentguard.logging_utils import log_guard_event
 from agentguard.policy import PolicyEngine, PolicySet
 from agentguard.scanners.base import ScannerPlugin
 from agentguard.scanners.input_scanner import InputScanner
@@ -260,6 +261,13 @@ class Guard:
         )
         if event_id is not None:
             final_decision.metadata["audit_event_id"] = event_id
+        log_guard_event(
+            final_decision,
+            event_type="input_scan",
+            session_id=sid,
+            target=source,
+            args_hash=args_hash,
+        )
         self._safe_notify(
             final_decision,
             event_type="input_scan",
@@ -309,6 +317,13 @@ class Guard:
         )
         if event_id is not None:
             decision.metadata["audit_event_id"] = event_id
+        log_guard_event(
+            decision,
+            event_type="output_scan",
+            session_id=sid,
+            target="assistant_output",
+            args_hash=args_hash,
+        )
         self._safe_notify(
             decision,
             event_type="output_scan",
@@ -365,6 +380,13 @@ class Guard:
         if event_id is not None:
             decision.metadata["audit_event_id"] = event_id
         decision.metadata["redacted_preview"] = redacted_preview
+        log_guard_event(
+            decision,
+            event_type="tool_call",
+            session_id=sid,
+            target=tool_name,
+            args_hash=args_hash,
+        )
         self._safe_notify(
             decision,
             event_type="tool_call",

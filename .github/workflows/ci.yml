@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - name: Checkout repository
@@ -30,6 +30,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[django,dev]"
 
+      - name: Lint with ruff
+        run: ruff check agentguard console guardsite examples bench tests
+
+      - name: Type check core library with mypy --strict
+        run: mypy --strict agentguard
+
       - name: Django system check
         env:
           DJANGO_SECRET_KEY: "ci-ephemeral-secret-key-for-system-check-0123456789"
@@ -41,4 +47,4 @@ jobs:
       - name: Run rules benchmark
         env:
           DJANGO_SECRET_KEY: "ci-ephemeral-secret-key-for-bench-0123456789"
-        run: python manage.py run_bench
+        run: python manage.py run_bench --no-ollama

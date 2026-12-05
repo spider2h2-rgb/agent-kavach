@@ -250,6 +250,7 @@ def main() -> None:
     policy_path = Path(__file__).resolve().parent / "policies.yaml"
     if args.django:
         import os
+
         import django
 
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", "guardsite.settings")

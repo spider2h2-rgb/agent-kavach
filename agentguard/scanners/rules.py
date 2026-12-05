@@ -8,7 +8,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -294,7 +294,7 @@ class RuleEngine:
     def __init__(
         self,
         rules_path: str | Path | None = None,
-        extra_rules_paths: list[str | Path] | None = None,
+        extra_rules_paths: Sequence[str | Path] | None = None,
     ) -> None:
         default_path = Path(__file__).resolve().parent.parent / "rules" / "default_rules.yaml"
         paths: list[Path] = [Path(rules_path) if rules_path else default_path]
@@ -471,14 +471,14 @@ class RuleEngine:
             return None
 
         if h == "url_data_exfil":
-            m = _URL_EXFIL_RE.search(norm.nfkc_clean)
-            if m:
+            url_match = _URL_EXFIL_RE.search(norm.nfkc_clean)
+            if url_match:
                 return RuleMatch(
                     rule_id=rule.id,
                     category=rule.category,
                     severity=rule.severity,
                     description=rule.description,
-                    snippet=truncate_snippet(m.group(0)),
+                    snippet=truncate_snippet(url_match.group(0)),
                 )
             return None
 

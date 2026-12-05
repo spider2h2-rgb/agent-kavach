@@ -13,13 +13,17 @@ from agentguard.audit import AuditBackend, AuditEventRecord, prepare_audit_paylo
 from agentguard.config import GuardConfig
 from agentguard.decisions import Decision, Verdict
 from agentguard.guard import Guard, GuardBlocked, SessionContext, _flatten_bound_arguments
-from agentguard.policy import PolicySet
+from agentguard.logging_utils import log_guard_event
+from agentguard.policy import PolicyEngine, PolicySet
+from agentguard.scanners.base import ScannerPlugin
+from agentguard.scanners.input_scanner import InputScanner
 from agentguard.scanners.ollama_classifier import OllamaClassifier
+from agentguard.scanners.output_scanner import OutputScanner
 
 F = TypeVar("F", bound=Callable[..., Any])
 
 
-class AsyncGuard(Guard):
+class AsyncGuard:
     """Async counterpart to Guard using OllamaClassifier.aclassify and WebhookAlerter.anotify."""
 
     def __init__(
@@ -31,7 +35,7 @@ class AsyncGuard(Guard):
         classifier: OllamaClassifier | None = None,
         alerter: WebhookAlerter | None = None,
     ) -> None:
-        super().__init__(
+        self._guard = Guard(
             config=config,
             policies=policies,
             approval_handler=approval_handler,
@@ -40,11 +44,55 @@ class AsyncGuard(Guard):
             alerter=alerter,
         )
 
-    async def acheck_llm_ready(self) -> dict[str, Any]:
-        """Asynchronously ping local Ollama /api/tags and verify model availability."""
-        return await self._get_or_init_classifier().acheck_ready()
+    @property
+    def config(self) -> GuardConfig:
+        return self._guard.config
 
-    async def ascan_input(
+    @property
+    def audit(self) -> AuditBackend:
+        return self._guard.audit
+
+    @property
+    def input_scanner(self) -> InputScanner:
+        return self._guard.input_scanner
+
+    @property
+    def output_scanner(self) -> OutputScanner:
+        return self._guard.output_scanner
+
+    @property
+    def policy_engine(self) -> PolicyEngine:
+        return self._guard.policy_engine
+
+    @property
+    def approval_handler(self) -> ApprovalHandler:
+        return self._guard.approval_handler
+
+    @property
+    def classifier(self) -> OllamaClassifier | None:
+        return self._guard.classifier
+
+    @property
+    def alerter(self) -> WebhookAlerter | None:
+        return self._guard.alerter
+
+    def get_session(self, session_id: str = "default") -> SessionContext:
+        """Return (or initialize) the SessionContext for session_id."""
+        return self._guard.get_session(session_id)
+
+    def register_scanner(self, plugin: ScannerPlugin) -> None:
+        """Register a custom ScannerPlugin for input scanning."""
+        self._guard.register_scanner(plugin)
+
+    async def check_llm_ready(self) -> dict[str, Any]:
+        """Asynchronously ping local Ollama /api/tags and verify model availability."""
+        return await self._guard._get_or_init_classifier().acheck_ready()
+
+    async def acheck_llm_ready(self) -> dict[str, Any]:
+        """Backward-compatible alias for check_llm_ready()."""
+        return await self.check_llm_ready()
+
+    async def scan_input(
         self,
         text: str,
         source: str = "web",
@@ -55,7 +103,7 @@ class AsyncGuard(Guard):
         sid = session_id or (context.session_id if context else "default")
         try:
             rules_decision = self.input_scanner.scan(text, source=source)
-            rules_decision = self._apply_multi_turn_check(
+            rules_decision = self._guard._apply_multi_turn_check(
                 text, source, sid, rules_decision, context=context
             )
             final_decision = rules_decision
@@ -68,12 +116,12 @@ class AsyncGuard(Guard):
                 or (self.config.ollama_enabled and in_uncertain_band)
             )
             if should_call_llm and rules_decision.verdict != Verdict.BLOCK:
-                llm_decision = await self._get_or_init_classifier().aclassify(text)
+                llm_decision = await self._guard._get_or_init_classifier().aclassify(text)
                 final_decision = Decision.merge(rules_decision, llm_decision)
             elif should_call_llm and rules_decision.verdict == Verdict.BLOCK:
                 final_decision = rules_decision
 
-            self._record_session_input(sid, text, source, final_decision, context=context)
+            self._guard._record_session_input(sid, text, source, final_decision, context=context)
 
         except Exception as exc:
             final_decision = Decision(
@@ -86,7 +134,7 @@ class AsyncGuard(Guard):
             )
 
         args_hash, redacted_preview = prepare_audit_payload(text)
-        event_id = self._safe_audit_record(
+        event_id = self._guard._safe_audit_record(
             AuditEventRecord(
                 session_id=sid,
                 event_type="input_scan",
@@ -103,6 +151,13 @@ class AsyncGuard(Guard):
         )
         if event_id is not None:
             final_decision.metadata["audit_event_id"] = event_id
+        log_guard_event(
+            final_decision,
+            event_type="input_scan",
+            session_id=sid,
+            target=source,
+            args_hash=args_hash,
+        )
         await self._asafe_notify(
             final_decision,
             event_type="input_scan",
@@ -112,7 +167,17 @@ class AsyncGuard(Guard):
         )
         return final_decision
 
-    async def ascan_output(
+    async def ascan_input(
+        self,
+        text: str,
+        source: str = "web",
+        session_id: str | None = None,
+        context: SessionContext | None = None,
+    ) -> Decision:
+        """Backward-compatible alias for scan_input()."""
+        return await self.scan_input(text, source=source, session_id=session_id, context=context)
+
+    async def scan_output(
         self,
         text: str,
         session_id: str | None = None,
@@ -135,7 +200,7 @@ class AsyncGuard(Guard):
             )
 
         args_hash, redacted_preview = prepare_audit_payload(text)
-        event_id = self._safe_audit_record(
+        event_id = self._guard._safe_audit_record(
             AuditEventRecord(
                 session_id=sid,
                 event_type="output_scan",
@@ -152,6 +217,13 @@ class AsyncGuard(Guard):
         )
         if event_id is not None:
             decision.metadata["audit_event_id"] = event_id
+        log_guard_event(
+            decision,
+            event_type="output_scan",
+            session_id=sid,
+            target="assistant_output",
+            args_hash=args_hash,
+        )
         await self._asafe_notify(
             decision,
             event_type="output_scan",
@@ -161,14 +233,27 @@ class AsyncGuard(Guard):
         )
         return decision
 
-    async def acheck_tool_call(
+    async def ascan_output(
+        self,
+        text: str,
+        session_id: str | None = None,
+        system_prompt_snippets: list[str] | None = None,
+    ) -> Decision:
+        """Backward-compatible alias for scan_output()."""
+        return await self.scan_output(
+            text,
+            session_id=session_id,
+            system_prompt_snippets=system_prompt_snippets,
+        )
+
+    async def check_tool_call(
         self,
         tool_name: str,
         args: dict[str, Any] | None = None,
         context: SessionContext | None = None,
         session_id: str | None = None,
     ) -> Decision:
-        """Async version of check_tool_call with async webhook notification."""
+        """Async version of check_tool_call with structured logging and webhook notification."""
         sid = session_id or (context.session_id if context else "default")
         resolved_context = context if context is not None else self.get_session(sid)
         safe_args = args if isinstance(args, dict) else {}
@@ -190,7 +275,7 @@ class AsyncGuard(Guard):
             )
 
         args_hash, redacted_preview = prepare_audit_payload(safe_args)
-        event_id = self._safe_audit_record(
+        event_id = self._guard._safe_audit_record(
             AuditEventRecord(
                 session_id=sid,
                 event_type="tool_call",
@@ -208,6 +293,13 @@ class AsyncGuard(Guard):
         if event_id is not None:
             decision.metadata["audit_event_id"] = event_id
         decision.metadata["redacted_preview"] = redacted_preview
+        log_guard_event(
+            decision,
+            event_type="tool_call",
+            session_id=sid,
+            target=tool_name,
+            args_hash=args_hash,
+        )
         await self._asafe_notify(
             decision,
             event_type="tool_call",
@@ -216,6 +308,21 @@ class AsyncGuard(Guard):
             redacted_preview=redacted_preview,
         )
         return decision
+
+    async def acheck_tool_call(
+        self,
+        tool_name: str,
+        args: dict[str, Any] | None = None,
+        context: SessionContext | None = None,
+        session_id: str | None = None,
+    ) -> Decision:
+        """Backward-compatible alias for check_tool_call()."""
+        return await self.check_tool_call(
+            tool_name=tool_name,
+            args=args,
+            context=context,
+            session_id=session_id,
+        )
 
     async def _asafe_notify(
         self,
@@ -258,7 +365,7 @@ class AsyncGuard(Guard):
                 async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                     bound = sig.bind_partial(*args, **kwargs)
                     bound.apply_defaults()
-                    decision = await self.acheck_tool_call(
+                    decision = await self.check_tool_call(
                         tool_name=resolved_name,
                         args=_flatten_bound_arguments(sig, bound.arguments),
                         session_id=session_id,
@@ -284,7 +391,7 @@ class AsyncGuard(Guard):
 
                 return async_wrapper  # type: ignore[return-value]
 
-            return super(AsyncGuard, self).protect(fn, tool_name=tool_name, session_id=session_id)
+            return self._guard.protect(fn, tool_name=tool_name, session_id=session_id)  # type: ignore[no-any-return]
 
         if func is not None and callable(func):
             return decorator(func)

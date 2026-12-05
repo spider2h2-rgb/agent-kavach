@@ -5,7 +5,7 @@ import base64
 from agentguard.config import GuardConfig
 from agentguard.decisions import Verdict
 from agentguard.scanners.input_scanner import InputScanner
-from agentguard.scanners.rules import MAX_SNIPPET_LEN, RuleEngine
+from agentguard.scanners.rules import MAX_SNIPPET_LEN
 
 
 def test_instruction_override_and_snippet_truncation() -> None:

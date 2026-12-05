@@ -1,7 +1,6 @@
 """Tests for OllamaClassifier (mocked httpx + optional live @pytest.mark.ollama test)."""
 
 import json
-import os
 
 import httpx
 import pytest

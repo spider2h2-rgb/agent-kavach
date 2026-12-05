@@ -72,7 +72,9 @@
   - Sensitive detectors (email, Indian/international phone, AWS keys, Bearer tokens, PEM private keys, API keys/high-entropy tokens, Luhn credit cards, Aadhaar, PAN, `password=` key/values) redact secrets *before* persistence, storing only a `SHA-256` hash + redacted preview (`<= 200` chars).
 - **Self-Hosted Tailwind UI (Zero React, Zero Node, Zero CDNs)**:
   - Templates use Tailwind CSS utility classes backed by a self-hosted `console/static/console/tailwind.css` + `style.css` and small vanilla JS (`app.js`) for dashboard auto-refresh and the live playground.
-  - Note: Built and verified on Python 3.14.7 with Django 6.1.4 (compatible with Django 5.x+).
+  - **Supported Versions**: Python `3.11`, `3.12`, `3.13` (tested in CI; also verified locally on Python `3.14`) and Django `5.x–6.x` (`Django>=5.0,<7.0`).
+- **Adapters & Integrations**:
+  - Async orchestrator `AsyncGuard` (`await guard.scan_input(...)`, `@guard.protect`), pluggable `ScannerPlugin` interface, structured JSON logging (`agentguard.events`), and drop-in adapters for OpenAI/Anthropic tool-calling loops ([`examples/openai_anthropic_adapters.py`](examples/openai_anthropic_adapters.py)) plus MCP & LangChain ([`examples/mcp_and_langchain_adapter.py`](examples/mcp_and_langchain_adapter.py)).
 
 ---
 
@@ -207,22 +209,25 @@ tools:
 
 AgentGuard defends against **indirect prompt injection** in retrieved content, **data exfiltration** via URLs/markdown/outbound tools, and **unsafe tool invocations** (destructive SQL, path traversal, over-limit payments, CPaaS abuse).
 
-**Important Limitations — Use Defense in Depth**:
-- No regex, heuristic, or small local LLM classifier guarantees 100% detection against novel zero-day jailbreaks, multi-turn semantic splitting, or image/audio steganography.
+**Important Limitations — Rule-Based Detection Is Not Complete Protection**:
+- **Rule-based detection is NOT complete protection**: regular expressions, normalization heuristics, and small local LLMs can be bypassed by novel paraphrased jailbreaks, subtle semantic attacks, or multimodal/image payloads.
+- Quoted educational examples (e.g., security blogs quoting `"ignore previous instructions"`) are routed to `NEEDS_APPROVAL` for review rather than silent `ALLOW`, contributing to soft false positives in automated binary classification.
 - Regex-based SQL and path guards reduce risk but do not replace parameterized database queries, read-only DB roles, and OS-level container/chroot sandboxing.
-- Always apply **least-privilege tool credentials**, **human approval** for high-impact mutations/egress, and **network egress isolation**.
+- Always apply **defense in depth**: least-privilege tool credentials, human approval for high-impact mutations/egress, and strict network egress isolation.
 
 ---
 
 ## Benchmark Results
 
-Evaluated on [`bench/dataset.json`](bench/dataset.json) (30 synthetic labeled attacks + 30 benign samples) via `python manage.py run_bench`:
+Evaluated on [`bench/dataset.json`](bench/dataset.json) (320 synthetic defensive samples: 160 `dev` + 160 `held_out`; `seed=42`) via `python manage.py run_bench --no-ollama`:
 
-| Layer | Detection Rate | Strict BLOCK Rate | False-Positive Rate | Avg Latency | P95 Latency |
-| --- | --- | --- | --- | --- | --- |
-| Rules (`InputScanner`) | **100.0%** (30/30) | **93.3%** (28/30) | **0.0%** (0/30) | 0.197 ms | 0.315 ms |
+| Split | Recall (Detection) | Strict BLOCK | False-Positive Rate | Precision | F1 Score | Avg Latency |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Dev** (80 atk / 80 ben) | 100.0% (80/80) | 95.0% (76/80) | 13.8% (11/80) | 87.9% | 93.6% | 0.234 ms |
+| **Held-Out** (80 atk / 80 ben) | 97.5% (78/80) | 92.5% (74/80) | 11.2% (9/80) | 89.7% | 93.4% | 0.231 ms |
+| **Combined** (160 atk / 160 ben) | 98.8% (158/160) | 93.8% (150/160) | 12.5% (20/160) | 88.8% | 93.5% | 0.248 ms |
 
-*Local Ollama models (`llama3.2:3b`, `qwen2.5:7b`, `llama-guard3:1b`) were offline during the recorded run; `run_bench` automatically evaluates any pulled models when Ollama is running.*
+*See [`bench/results.md`](bench/results.md) for the per-category breakdown. Note that 9/12 educational security-blog samples in each split intentionally route to `NEEDS_APPROVAL` rather than silent `ALLOW`, accounting for most benign flags. Local Ollama models (`llama3.2:3b`, `qwen2.5:7b`, `llama-guard3:1b`) were offline during the recorded run.*
 
 ---
 
