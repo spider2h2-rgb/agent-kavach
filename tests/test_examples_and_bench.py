@@ -98,3 +98,19 @@ def test_benchmark_dataset_and_accuracy(tmp_path) -> None:
     assert out_md.exists()
     md_text = out_md.read_text(encoding="utf-8")
     assert "Dev Split" in md_text and "Held-Out Split" in md_text
+
+
+def test_management_command_run_bench_no_ollama(tmp_path: Path) -> None:
+    out_md = tmp_path / "bench_out.md"
+    out = io.StringIO()
+    call_command(
+        "run_bench",
+        "--no-ollama",
+        "--seed",
+        "42",
+        "--output",
+        str(out_md),
+        stdout=out,
+    )
+    assert "Rules Layer" in out.getvalue()
+    assert out_md.exists()
