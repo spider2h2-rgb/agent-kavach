@@ -31,10 +31,14 @@ jobs:
           pip install -e ".[django,dev]"
 
       - name: Django system check
+        env:
+          DJANGO_SECRET_KEY: "ci-ephemeral-secret-key-for-system-check-0123456789"
         run: python manage.py check
 
-      - name: Run test suite (offline unit & integration tests)
-        run: pytest -v -m "not ollama"
+      - name: Run test suite with coverage (offline unit & integration tests)
+        run: pytest -v --cov=agentguard --cov=console --cov-report=term-missing --cov-fail-under=80 -m "not ollama"
 
       - name: Run rules benchmark
+        env:
+          DJANGO_SECRET_KEY: "ci-ephemeral-secret-key-for-bench-0123456789"
         run: python manage.py run_bench
