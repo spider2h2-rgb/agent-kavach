@@ -16,17 +16,27 @@ build/
 .pytest_cache/
 .coverage
 htmlcov/
+.mypy_cache/
+.ruff_cache/
 
 # Local databases & secrets
 db.sqlite3
 *.sqlite3
 *.db
+*.sql
+*.dump
+*.bak
 .env
 .env.*
 !.env.example
 *.pem
 *.key
 *.p12
+*.crt
+*.pfx
+*.log
+local_settings.py
+secrets.*
 
 # OS & IDE files
 .DS_Store
