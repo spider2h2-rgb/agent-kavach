@@ -36,7 +36,7 @@ agentguard = ["rules/*.yaml"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-DJANGO_SETTINGS_MODULE = "guardsite.settings"
+DJANGO_SETTINGS_MODULE = "guardsite.settings_test"
 markers = [
     "ollama: integration tests requiring a live local Ollama server",
 ]

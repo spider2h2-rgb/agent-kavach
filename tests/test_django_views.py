@@ -43,7 +43,8 @@ def test_api_key_authentication(settings, client: Client) -> None:
 
 @pytest.mark.django_db
 def test_api_scan_events_stats_and_health(settings, client: Client) -> None:
-    settings.AGENTGUARD_API_KEY = ""
+    settings.AGENTGUARD_API_KEY = "test-api-key"
+    auth = {"HTTP_X_API_KEY": "test-api-key"}
 
     # 1. Health
     health = client.get("/api/health")
@@ -61,6 +62,7 @@ def test_api_scan_events_stats_and_health(settings, client: Client) -> None:
             }
         ),
         content_type="application/json",
+        **auth,
     )
     assert r1.status_code == 200
     assert r1.json()["verdict"] == "BLOCK"
@@ -77,6 +79,7 @@ def test_api_scan_events_stats_and_health(settings, client: Client) -> None:
             }
         ),
         content_type="application/json",
+        **auth,
     )
     assert r2.status_code == 200
     d2 = r2.json()
@@ -85,14 +88,14 @@ def test_api_scan_events_stats_and_health(settings, client: Client) -> None:
     assert ApprovalRequest.objects.filter(pk=d2["approval_id"], status="pending").exists()
 
     # 4. Events filter + pagination
-    ev_resp = client.get("/api/events?verdict=BLOCK&page=1&page_size=10")
+    ev_resp = client.get("/api/events?verdict=BLOCK&page=1&page_size=10", **auth)
     assert ev_resp.status_code == 200
     ev_json = ev_resp.json()
     assert ev_json["total"] == 1
     assert ev_json["results"][0]["verdict"] == "BLOCK"
 
     # 5. Stats
-    stats_resp = client.get("/api/stats")
+    stats_resp = client.get("/api/stats", **auth)
     assert stats_resp.status_code == 200
     st = stats_resp.json()
     assert st["total"] == 2

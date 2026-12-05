@@ -162,14 +162,16 @@ send_email("attacker@evil.com", "secret dump")  # raises GuardBlocked
 | `AGENTGUARD_OLLAMA_FORCE` | `false` | Always invoke Ollama classifier (cannot downgrade `BLOCK`) |
 | `AGENTGUARD_OLLAMA_TIMEOUT` | `30.0` | HTTP timeout in seconds (1 automatic retry on transient error) |
 | `AGENTGUARD_OLLAMA_MAX_CHARS` | `4000` | Max characters sent to local classifier |
-| `AGENTGUARD_API_KEY` | `""` (empty) | Optional `X-API-Key` header required for `/api/*` endpoints |
+| `AGENTGUARD_API_KEY` | `""` (empty) | Required (`401` when empty & `DJANGO_DEBUG=false`); warns loudly in `DEBUG=true`. Validated with `hmac.compare_digest` via `X-API-Key` |
+| `AGENTGUARD_RATE_LIMIT_ENABLED` | `true` | Enable per-IP rate limiting on `/api/scan/*` (`60/60s`) and `/accounts/login/` (`10/300s`) |
 | `AGENTGUARD_MULTI_TURN_ENABLED` | `true` | Detect split-payload prompt injections across recent session inputs |
 | `AGENTGUARD_MULTI_TURN_WINDOW` | `4` | Number of recent inputs inspected per session |
 | `AGENTGUARD_WEBHOOK_URL` | `""` (empty) | Optional webhook URL for alerts (auto-detects Slack, Discord, or generic JSON) |
 | `AGENTGUARD_WEBHOOK_VERDICTS` | `BLOCK,NEEDS_APPROVAL` | Comma-separated verdicts that trigger webhook alerts |
 | `AGENTGUARD_WEBHOOK_FORMAT` | `auto` | `auto`, `generic`, `slack`, or `discord` |
-| `DJANGO_SECRET_KEY` | dev fallback | Set a strong random secret in production |
-| `DJANGO_DEBUG` | `true` | Set `false` in production |
+| `DJANGO_DEBUG` | `false` | Secure by default; set `true` only for local development (`start_agentguard.bat` sets `true`) |
+| `DJANGO_SECRET_KEY` | *(required in prod)* | Required at startup when `DJANGO_DEBUG=false` (rejects empty/dev/placeholder values) |
+| `DJANGO_SECURE_HSTS_SECONDS` | `31536000` | HSTS max-age when `DJANGO_DEBUG=false` (with secure cookies, `X-Frame-Options=DENY`, nosniff) |
 
 ### Adding Custom Rules (No Code Changes)
 Create a YAML file and pass its path via `GuardConfig(extra_rules_paths=["my_rules.yaml"])` or `AGENTGUARD_EXTRA_RULES`:

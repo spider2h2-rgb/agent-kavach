@@ -106,14 +106,16 @@ def test_decision_merge_preserves_order_and_snippets() -> None:
 
 @pytest.mark.django_db
 def test_django_approval_deny_and_bad_api_payloads(settings, client: Client) -> None:
-    settings.AGENTGUARD_API_KEY = ""
-    bad_json = client.post("/api/scan/input", data="{bad", content_type="application/json")
+    settings.AGENTGUARD_API_KEY = "test-api-key"
+    auth = {"HTTP_X_API_KEY": "test-api-key"}
+    bad_json = client.post("/api/scan/input", data="{bad", content_type="application/json", **auth)
     assert bad_json.status_code == 400
 
     missing_tool = client.post(
         "/api/scan/tool-call",
         data=json.dumps({"args": {}}),
         content_type="application/json",
+        **auth,
     )
     assert missing_tool.status_code == 400
 

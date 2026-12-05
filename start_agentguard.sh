@@ -2,6 +2,7 @@ gk#!/usr/bin/env bash
 set -euo pipefail
 
 cd "$(dirname "$0")"
+export DJANGO_DEBUG="${DJANGO_DEBUG:-true}"
 
 if [ ! -x "venv/bin/python" ]; then
   echo "[AgentGuard] Creating virtual environment..."

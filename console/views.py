@@ -5,12 +5,14 @@ from __future__ import annotations
 import csv
 import hmac
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 import yaml
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, Max, Q, QuerySet
@@ -25,6 +27,9 @@ from agentguard.policy import PolicyEngine, PolicyValidationError
 from agentguard.scanners.ollama_classifier import OllamaClassifier
 from console.audit_backend import DjangoAuditBackend
 from console.models import ApprovalRequest, AuditEvent
+from console.ratelimit import get_client_ip, rate_limiter
+
+logger = logging.getLogger("agentguard.console")
 
 
 def _build_guard(llm_timeout: float | None = None) -> Guard:
@@ -82,15 +87,67 @@ def _hydrate_session_context(
 
 
 def _check_api_auth(request: HttpRequest) -> JsonResponse | None:
-    expected_key = getattr(settings, "AGENTGUARD_API_KEY", "") or ""
-    if not expected_key:
-        return None
     if request.user.is_authenticated:
         return None
+    expected_key = (getattr(settings, "AGENTGUARD_API_KEY", "") or "").strip()
+    if not expected_key:
+        if settings.DEBUG:
+            logger.warning(
+                "AGENTGUARD_API_KEY is not configured; allowing unauthenticated %s in DEBUG mode.",
+                request.path,
+            )
+            return None
+        return JsonResponse(
+            {"error": "API access disabled: AGENTGUARD_API_KEY must be set when DEBUG is false."},
+            status=401,
+        )
     provided = request.headers.get("X-API-Key", "")
     if provided and hmac.compare_digest(provided, expected_key):
         return None
     return JsonResponse({"error": "Unauthorized: valid X-API-Key required."}, status=401)
+
+
+def _check_scan_rate_limit(request: HttpRequest) -> JsonResponse | None:
+    if not getattr(settings, "AGENTGUARD_RATE_LIMIT_ENABLED", True):
+        return None
+    max_req, window = getattr(settings, "AGENTGUARD_API_RATE_LIMIT", (60, 60))
+    allowed, retry_after = rate_limiter.allow(
+        bucket="api_scan",
+        client_ip=get_client_ip(request),
+        max_requests=max_req,
+        window_seconds=window,
+    )
+    if allowed:
+        return None
+    resp = JsonResponse(
+        {"error": "Rate limit exceeded on scan API. Retry later.", "retry_after": retry_after},
+        status=429,
+    )
+    resp["Retry-After"] = str(retry_after)
+    return resp
+
+
+class RateLimitedLoginView(auth_views.LoginView):
+    """Login view enforcing per-IP POST rate limiting against brute-force attempts."""
+
+    def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if getattr(settings, "AGENTGUARD_RATE_LIMIT_ENABLED", True):
+            max_req, window = getattr(settings, "AGENTGUARD_LOGIN_RATE_LIMIT", (10, 300))
+            allowed, retry_after = rate_limiter.allow(
+                bucket="login",
+                client_ip=get_client_ip(request),
+                max_requests=max_req,
+                window_seconds=window,
+            )
+            if not allowed:
+                resp = HttpResponse(
+                    "Too many login attempts. Please try again later.",
+                    status=429,
+                    content_type="text/plain",
+                )
+                resp["Retry-After"] = str(retry_after)
+                return resp
+        return super().post(request, *args, **kwargs)
 
 
 def _parse_json_body(request: HttpRequest) -> tuple[dict[str, Any] | None, JsonResponse | None]:
@@ -176,6 +233,9 @@ def api_scan_input(request: HttpRequest) -> JsonResponse:
     auth_err = _check_api_auth(request)
     if auth_err is not None:
         return auth_err
+    rl_err = _check_scan_rate_limit(request)
+    if rl_err is not None:
+        return rl_err
 
     data, parse_err = _parse_json_body(request)
     if parse_err is not None:
@@ -209,6 +269,9 @@ def api_scan_output(request: HttpRequest) -> JsonResponse:
     auth_err = _check_api_auth(request)
     if auth_err is not None:
         return auth_err
+    rl_err = _check_scan_rate_limit(request)
+    if rl_err is not None:
+        return rl_err
 
     data, parse_err = _parse_json_body(request)
     if parse_err is not None:
@@ -238,6 +301,9 @@ def api_scan_tool_call(request: HttpRequest) -> JsonResponse:
     auth_err = _check_api_auth(request)
     if auth_err is not None:
         return auth_err
+    rl_err = _check_scan_rate_limit(request)
+    if rl_err is not None:
+        return rl_err
 
     data, parse_err = _parse_json_body(request)
     if parse_err is not None:

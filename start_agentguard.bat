@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+set DJANGO_DEBUG=true
 
 if not exist "venv\Scripts\python.exe" (
     echo [AgentGuard] Creating virtual environment...
