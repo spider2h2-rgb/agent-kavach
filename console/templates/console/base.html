@@ -29,6 +29,7 @@
             {% endif %}
           </a>
           <a href="{% url 'console:playground' %}" class="px-3 py-1.5 rounded-lg no-underline {% if active_nav == 'playground' %}bg-slate-800 text-slate-100 font-medium{% else %}text-slate-400 hover:text-slate-100 hover:bg-slate-800/60{% endif %}">Playground</a>
+          <a href="{% url 'console:agent' %}" class="px-3 py-1.5 rounded-lg no-underline {% if active_nav == 'agent' %}bg-slate-800 text-slate-100 font-medium{% else %}text-slate-400 hover:text-slate-100 hover:bg-slate-800/60{% endif %}">Agent</a>
         </nav>
         {% endif %}
       </div>

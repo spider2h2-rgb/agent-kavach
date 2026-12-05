@@ -18,7 +18,9 @@ urlpatterns = [
     path("approvals/", views.approvals_list, name="approvals"),
     path("approvals/<int:approval_id>/decide/", views.approval_decide, name="approval_decide"),
     path("playground/", views.playground, name="playground"),
+    path("agent/", views.agent_console, name="agent"),
     # JSON API
+    path("api/agent/run", views.api_agent_run, name="api_agent_run"),
     path("api/scan/input", views.api_scan_input, name="api_scan_input"),
     path("api/scan/output", views.api_scan_output, name="api_scan_output"),
     path("api/scan/tool-call", views.api_scan_tool_call, name="api_scan_tool_call"),

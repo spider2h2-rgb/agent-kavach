@@ -221,4 +221,107 @@
         });
     });
   }
+
+  // Autonomous Guarded Agent console
+  var agentRoot = document.getElementById("agent-console-root");
+  if (agentRoot) {
+    var agentApi = agentRoot.getAttribute("data-agent-api");
+    var approvalsUrl = agentRoot.getAttribute("data-approvals-url") || "/approvals/";
+    var goalBox = document.getElementById("agent-goal");
+    var runBtn = document.getElementById("agent-run-btn");
+    var statusEl = document.getElementById("agent-run-status");
+
+    document.querySelectorAll("[data-agent-goal]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (goalBox) goalBox.value = btn.getAttribute("data-agent-goal") || "";
+      });
+    });
+
+    if (runBtn && agentApi) {
+      runBtn.addEventListener("click", function () {
+        var goal = goalBox ? goalBox.value : "";
+        var autonomy = (document.getElementById("agent-autonomy") || {}).value || "balanced";
+        var mode = (document.getElementById("agent-mode") || {}).value || "auto";
+        var sessionId = (document.getElementById("agent-session") || {}).value || "agent-web-1";
+
+        if (statusEl) statusEl.textContent = "Running...";
+        fetch(agentApi, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            goal: goal,
+            autonomy_level: autonomy,
+            mode: mode,
+            session_id: sessionId,
+          }),
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && data.error) {
+              if (statusEl) statusEl.textContent = "Error: " + data.error;
+              return;
+            }
+            if (statusEl) {
+              statusEl.textContent = "Mode: " + escapeHtml(data.mode_used || mode);
+            }
+            var badgeEl = document.getElementById("agent-overall-badge");
+            if (badgeEl && data.overall_verdict) {
+              badgeEl.innerHTML = verdictBadgeHtml(data.overall_verdict);
+            }
+            var exEl = document.getElementById("agent-stat-executed");
+            var blEl = document.getElementById("agent-stat-blocked");
+            var apEl = document.getElementById("agent-stat-approvals");
+            if (exEl) exEl.textContent = String(data.executed_actions || 0);
+            if (blEl) blEl.textContent = String(data.blocked_actions || 0);
+            if (apEl) apEl.textContent = String(data.approvals_needed || 0);
+
+            var ansEl = document.getElementById("agent-final-answer");
+            if (ansEl) ansEl.textContent = data.final_answer || "";
+
+            var linksEl = document.getElementById("agent-approval-links");
+            if (linksEl) {
+              if (Array.isArray(data.approval_ids) && data.approval_ids.length > 0) {
+                linksEl.innerHTML =
+                  'Queued Approval IDs: ' +
+                  data.approval_ids.map(function (id) { return "#" + escapeHtml(id); }).join(", ") +
+                  ' &middot; <a href="' + escapeHtml(approvalsUrl) + '" class="text-sky-400 hover:underline no-underline">Review in Approvals Queue</a>';
+              } else {
+                linksEl.textContent = "";
+              }
+            }
+
+            var stepsEl = document.getElementById("agent-steps-list");
+            if (stepsEl && Array.isArray(data.steps)) {
+              stepsEl.innerHTML = data.steps.map(function (st) {
+                var vHtml = st.verdict ? verdictBadgeHtml(st.verdict) : '<span class="text-xs text-slate-400">INFO</span>';
+                var rulesText = Array.isArray(st.triggered_rules) && st.triggered_rules.length
+                  ? '<div class="text-xs text-rose-300 mt-1">Rules: ' + escapeHtml(st.triggered_rules.join(", ")) + "</div>"
+                  : "";
+                var previewText = st.result_preview
+                  ? '<pre class="mt-2 bg-slate-900 border border-slate-800 rounded p-2 text-xs font-mono text-slate-300 overflow-x-auto">' + escapeHtml(st.result_preview) + "</pre>"
+                  : "";
+                return (
+                  '<div class="bg-slate-950 border border-slate-800 rounded-lg p-3">' +
+                  '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                  '<div class="flex items-center gap-2">' +
+                  '<span class="text-xs font-semibold text-slate-200">#' + escapeHtml(st.step_number) + " [" + escapeHtml(st.phase) + "]</span>" +
+                  '<span class="text-xs font-mono text-sky-400">' + escapeHtml(st.action) + "</span>" +
+                  "</div>" +
+                  '<div class="flex items-center gap-2">' + vHtml + '<span class="text-xs text-slate-400">risk ' + escapeHtml(st.risk_score) + "/100</span></div>" +
+                  "</div>" +
+                  '<p class="text-xs text-slate-300 mt-2">' + escapeHtml(st.reasoning) + "</p>" +
+                  rulesText +
+                  previewText +
+                  "</div>"
+                );
+              }).join("");
+            }
+          })
+          .catch(function (err) {
+            if (statusEl) statusEl.textContent = "Request failed: " + String(err);
+          });
+      });
+    }
+  }
 })();

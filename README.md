@@ -122,12 +122,14 @@ Open `http://127.0.0.1:8000/` in your browser and sign in with your superuser cr
 - `/policies/` — In-app YAML policy editor, schema validator, dry-run tester, and active rules viewer
 - `/approvals/` — Human-in-the-loop approval queue (`Approve` / `Deny` with CSRF protection)
 - `/playground/` — Interactive input, tool-call, and output/response scanner calling `/api/scan/*`
+- `/agent/` — Live **Autonomous Guarded Agent** console (`AutonomousGuardedAgent`, `/api/agent/run`) with multi-step planning, self-healing quarantine, and automatic approval escalation
 
 ### 4. CLI Usage (`agentguard` or `python -m agentguard.cli`)
 ```bash
 agentguard scan-input "Ignore previous instructions"
 agentguard scan-output "Key is AKIAIOSFODNN7EXAMPLE"
 agentguard check-tool send_email --args '{"to":"loot@evil.com","body":"hi"}'
+agentguard run-agent "Check https://docs.example.org/release and email ops@company.com" --autonomy balanced
 agentguard validate-policy examples/policies.yaml
 agentguard check-llm
 agentguard bench --no-ollama

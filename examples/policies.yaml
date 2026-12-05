@@ -91,3 +91,6 @@ tools:
       - evil.com
       - metadata.google.internal
     require_approval: never
+
+  search_kb:
+    require_approval: never

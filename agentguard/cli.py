@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from agentguard import Guard, GuardConfig, Verdict
+from agentguard import AutonomousGuardedAgent, Guard, GuardConfig, Verdict
 from agentguard.policy import PolicyEngine, PolicyValidationError
 
 EXIT_ALLOW = 0
@@ -53,6 +53,23 @@ def main(argv: list[str] | None = None) -> int:
 
     p_bench = sub.add_parser("bench", help="Run detection benchmark on bench/dataset.json.")
     p_bench.add_argument("--no-ollama", action="store_true", help="Skip probing local Ollama.")
+
+    p_agent = sub.add_parser("run-agent", help="Run the autonomous self-deciding guarded agent on a goal.")
+    p_agent.add_argument("goal", help="Natural-language goal for the agent (use '-' to read from stdin).")
+    p_agent.add_argument(
+        "--autonomy",
+        choices=["strict", "balanced", "autonomous_low_risk"],
+        default="balanced",
+        help="Autonomy policy level.",
+    )
+    p_agent.add_argument(
+        "--mode",
+        choices=["auto", "ollama", "deterministic"],
+        default="auto",
+        help="Planner backend mode.",
+    )
+    p_agent.add_argument("--session-id", default="cli-agent", help="Session ID for tracking.")
+    p_agent.add_argument("--policy", default="examples/policies.yaml", help="Path to policy YAML.")
 
     ns = parser.parse_args(argv)
     cfg = GuardConfig.load()
@@ -111,6 +128,19 @@ def main(argv: list[str] | None = None) -> int:
         summary = run_benchmark(include_ollama=not ns.no_ollama)
         print(json.dumps(summary["rules"], indent=2))
         return EXIT_ALLOW
+
+    if ns.command == "run-agent":
+        goal_text = sys.stdin.read() if ns.goal == "-" else ns.goal
+        policy_path = ns.policy if Path(ns.policy).exists() else None
+        guard = Guard(config=cfg, policies=policy_path)
+        agent = AutonomousGuardedAgent(
+            guard=guard,
+            mode=ns.mode,
+            autonomy_level=ns.autonomy,
+        )
+        result = agent.run(goal_text, session_id=ns.session_id)
+        print(result.model_dump_json(indent=2))
+        return _verdict_exit_code(result.overall_verdict)
 
     return EXIT_ERROR
 

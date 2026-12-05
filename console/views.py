@@ -22,7 +22,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from agentguard import Guard, GuardConfig, SessionContext, Verdict
+from agentguard import AutonomousGuardedAgent, Decision, Guard, GuardConfig, SessionContext, Verdict
 from agentguard.policy import PolicyEngine, PolicyValidationError
 from agentguard.scanners.ollama_classifier import OllamaClassifier
 from console.audit_backend import DjangoAuditBackend
@@ -739,3 +739,83 @@ def playground(request: HttpRequest) -> HttpResponse:
             "pending_approvals_count": pending_count,
         },
     )
+
+
+@login_required
+@require_GET
+def agent_console(request: HttpRequest) -> HttpResponse:
+    guard = _build_guard(llm_timeout=0.5)
+    llm_status = guard.check_llm_ready()
+    pending_count = ApprovalRequest.objects.filter(status=ApprovalRequest.STATUS_PENDING).count()
+    return render(
+        request,
+        "console/agent.html",
+        {
+            "active_nav": "agent",
+            "pending_approvals_count": pending_count,
+            "llm_status": llm_status,
+        },
+    )
+
+
+@csrf_exempt
+@require_POST
+def api_agent_run(request: HttpRequest) -> JsonResponse:
+    auth_err = _check_api_auth(request)
+    if auth_err is not None:
+        return auth_err
+    rl_err = _check_scan_rate_limit(request)
+    if rl_err is not None:
+        return rl_err
+
+    data, parse_err = _parse_json_body(request)
+    if parse_err is not None:
+        return parse_err
+    assert data is not None
+
+    goal = data.get("goal")
+    if not isinstance(goal, str) or not goal.strip():
+        return JsonResponse({"error": "'goal' field (non-empty string) is required."}, status=400)
+
+    session_id = str(data.get("session_id") or "agent-web-1").strip() or "agent-web-1"
+    autonomy_level = str(data.get("autonomy_level") or "balanced").strip()
+    if autonomy_level not in {"strict", "balanced", "autonomous_low_risk"}:
+        return JsonResponse(
+            {"error": "'autonomy_level' must be one of strict, balanced, autonomous_low_risk."},
+            status=400,
+        )
+    mode = str(data.get("mode") or "auto").strip()
+    if mode not in {"auto", "ollama", "deterministic"}:
+        return JsonResponse(
+            {"error": "'mode' must be one of auto, ollama, deterministic."},
+            status=400,
+        )
+
+    guard = _build_guard()
+    ctx = _hydrate_session_context(
+        session_id,
+        guard.config.session_risk_threshold,
+        window_size=guard.config.multi_turn_window,
+    )
+
+    def _create_pending_approval(tool_name: str, decision: Decision) -> int | None:
+        event_id = decision.metadata.get("audit_event_id")
+        event_obj = AuditEvent.objects.filter(pk=event_id).first() if event_id else None
+        if event_obj is None:
+            return None
+        req = ApprovalRequest.objects.create(
+            event=event_obj,
+            tool_name=tool_name,
+            redacted_args=str(decision.metadata.get("redacted_preview", ""))[:200],
+            status=ApprovalRequest.STATUS_PENDING,
+        )
+        return req.pk
+
+    agent = AutonomousGuardedAgent(
+        guard=guard,
+        mode=mode,  # type: ignore[arg-type]
+        autonomy_level=autonomy_level,  # type: ignore[arg-type]
+        on_approval_needed=_create_pending_approval,
+    )
+    result = agent.run(goal=goal.strip(), session_id=session_id, context=ctx)
+    return JsonResponse(result.model_dump(mode="json"), status=200)
