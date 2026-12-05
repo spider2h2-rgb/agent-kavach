@@ -5,6 +5,7 @@ from agentguard.async_guard import AsyncGuard
 from agentguard.config import GuardConfig
 from agentguard.decisions import Decision, Verdict
 from agentguard.guard import Guard, GuardBlocked, SessionContext
+from agentguard.scanners.base import ScannerPlugin
 
 __all__ = [
     "AsyncGuard",
@@ -12,6 +13,7 @@ __all__ = [
     "Guard",
     "GuardBlocked",
     "GuardConfig",
+    "ScannerPlugin",
     "SessionContext",
     "Verdict",
     "WebhookAlerter",

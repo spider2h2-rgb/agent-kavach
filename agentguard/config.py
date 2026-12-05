@@ -36,6 +36,13 @@ class GuardConfig(BaseModel):
     ollama_timeout: float = Field(default=30.0, gt=0)
     ollama_max_chars: int = Field(default=4000, ge=100)
     ollama_retries: int = Field(default=1, ge=0, le=5)
+    ollama_cache_enabled: bool = True
+    ollama_cache_max_entries: int = Field(default=512, ge=1)
+    ollama_cache_ttl_seconds: float = Field(default=300.0, gt=0)
+
+    max_input_chars: int = Field(default=100_000, ge=1000)
+    chunk_size: int = Field(default=4000, ge=200)
+    chunk_overlap: int = Field(default=400, ge=0)
 
     unknown_tool_verdict: Verdict = Verdict.NEEDS_APPROVAL
     approval_timeout: float = Field(default=120.0, gt=0)
@@ -54,6 +61,14 @@ class GuardConfig(BaseModel):
         allow = info.data.get("allow_threshold", 30)
         if v < allow:
             raise ValueError("block_threshold must be >= allow_threshold")
+        return v
+
+    @field_validator("chunk_overlap")
+    @classmethod
+    def _validate_chunk_overlap(cls, v: int, info: Any) -> int:
+        chunk_size = info.data.get("chunk_size", 4000)
+        if v >= chunk_size:
+            raise ValueError("chunk_overlap must be < chunk_size")
         return v
 
     @classmethod
@@ -81,6 +96,12 @@ class GuardConfig(BaseModel):
             "AGENTGUARD_OLLAMA_TIMEOUT": ("ollama_timeout", float),
             "AGENTGUARD_OLLAMA_MAX_CHARS": ("ollama_max_chars", int),
             "AGENTGUARD_OLLAMA_RETRIES": ("ollama_retries", int),
+            "AGENTGUARD_OLLAMA_CACHE_ENABLED": ("ollama_cache_enabled", _parse_bool),
+            "AGENTGUARD_OLLAMA_CACHE_MAX_ENTRIES": ("ollama_cache_max_entries", int),
+            "AGENTGUARD_OLLAMA_CACHE_TTL": ("ollama_cache_ttl_seconds", float),
+            "AGENTGUARD_MAX_INPUT_CHARS": ("max_input_chars", int),
+            "AGENTGUARD_CHUNK_SIZE": ("chunk_size", int),
+            "AGENTGUARD_CHUNK_OVERLAP": ("chunk_overlap", int),
             "AGENTGUARD_UNKNOWN_TOOL_VERDICT": ("unknown_tool_verdict", Verdict),
             "AGENTGUARD_APPROVAL_TIMEOUT": ("approval_timeout", float),
             "AGENTGUARD_SESSION_RISK_THRESHOLD": ("session_risk_threshold", int),

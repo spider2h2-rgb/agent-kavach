@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import threading
+import time
+import unicodedata
+from collections import OrderedDict
 from typing import Any
 
 import httpx
@@ -75,8 +80,46 @@ class OllamaClassifier:
         self.timeout = timeout if timeout is not None else cfg.ollama_timeout
         self.max_chars = max_chars if max_chars is not None else cfg.ollama_max_chars
         self.retries = retries if retries is not None else cfg.ollama_retries
+        self.cache_enabled = cfg.ollama_cache_enabled
+        self.cache_max_entries = cfg.ollama_cache_max_entries
+        self.cache_ttl_seconds = cfg.ollama_cache_ttl_seconds
+        self._cache_lock = threading.Lock()
+        self._cache: OrderedDict[str, tuple[float, Decision]] = OrderedDict()
         self._client = client
         self._async_client = async_client
+
+    def _cache_key(self, text: str) -> str:
+        normalized = unicodedata.normalize("NFKC", text[: self.max_chars]).strip()
+        raw = f"{self.model}|{normalized}".encode("utf-8", errors="replace")
+        return hashlib.sha256(raw).hexdigest()
+
+    def _cache_get(self, key: str) -> Decision | None:
+        if not self.cache_enabled:
+            return None
+        now = time.monotonic()
+        with self._cache_lock:
+            entry = self._cache.get(key)
+            if entry is None:
+                return None
+            expires_at, decision = entry
+            if now >= expires_at:
+                del self._cache[key]
+                return None
+            self._cache.move_to_end(key)
+            return decision.model_copy(
+                update={"metadata": {**decision.metadata, "cache_hit": True}}
+            )
+
+    def _cache_put(self, key: str, decision: Decision) -> None:
+        # Never cache failsafe/transport errors.
+        if not self.cache_enabled or decision.layer != "llm":
+            return
+        expires_at = time.monotonic() + self.cache_ttl_seconds
+        with self._cache_lock:
+            self._cache[key] = (expires_at, decision.model_copy(deep=True))
+            self._cache.move_to_end(key)
+            while len(self._cache) > self.cache_max_entries:
+                self._cache.popitem(last=False)
 
     def _get_client(self) -> tuple[httpx.Client, bool]:
         if self._client is not None:
@@ -225,7 +268,12 @@ class OllamaClassifier:
         return self._failsafe(f"unexpected llama-guard output: {lines[0][:40]}", "malformed_response")
 
     def classify(self, text: str) -> Decision:
-        """Classify untrusted text using Ollama /api/chat with 1 retry and fail-safe."""
+        """Classify untrusted text using Ollama /api/chat with caching, 1 retry, and fail-safe."""
+        cache_key = self._cache_key(text)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached
+
         truncated = text[: self.max_chars]
         payload = self._build_payload(truncated)
         client, should_close = self._get_client()
@@ -239,30 +287,9 @@ class OllamaClassifier:
                         json=payload,
                         timeout=self.timeout,
                     )
-                    if resp.status_code == 404:
-                        return self._failsafe(
-                            f"model '{self.model}' not found (HTTP 404)",
-                            "model_not_found",
-                        )
-                    if resp.status_code >= 400:
-                        detail = ""
-                        try:
-                            detail = str(resp.json().get("error", ""))
-                        except Exception:
-                            detail = resp.text[:120]
-                        if "not found" in detail.lower():
-                            return self._failsafe(
-                                f"model '{self.model}' not found",
-                                "model_not_found",
-                            )
-                        return self._failsafe(
-                            f"HTTP {resp.status_code}: {detail or 'request failed'}",
-                            "http_error",
-                        )
-                    body = resp.json()
-                    if not isinstance(body, dict):
-                        return self._failsafe("response JSON is not an object", "malformed_json")
-                    return self._parse_response(body, len(truncated))
+                    decision = self._handle_http_response(resp, len(truncated))
+                    self._cache_put(cache_key, decision)
+                    return decision
                 except (httpx.TimeoutException, httpx.TransportError) as exc:
                     last_exc = exc
                     continue
@@ -330,7 +357,12 @@ class OllamaClassifier:
         }
 
     async def aclassify(self, text: str) -> Decision:
-        """Asynchronously classify untrusted text using Ollama /api/chat with fail-safe."""
+        """Asynchronously classify untrusted text using Ollama /api/chat with caching and fail-safe."""
+        cache_key = self._cache_key(text)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached
+
         truncated = text[: self.max_chars]
         payload = self._build_payload(truncated)
         client, should_close = self._get_async_client()
@@ -344,7 +376,9 @@ class OllamaClassifier:
                         json=payload,
                         timeout=self.timeout,
                     )
-                    return self._handle_http_response(resp, len(truncated))
+                    decision = self._handle_http_response(resp, len(truncated))
+                    self._cache_put(cache_key, decision)
+                    return decision
                 except (httpx.TimeoutException, httpx.TransportError) as exc:
                     last_exc = exc
                     continue
@@ -481,7 +515,12 @@ class OllamaClassifier:
         }
 
     async def aclassify(self, text: str) -> Decision:
-        """Asynchronously classify untrusted text using Ollama /api/chat with fail-safe."""
+        """Asynchronously classify untrusted text using Ollama /api/chat with caching and fail-safe."""
+        cache_key = self._cache_key(text)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached
+
         truncated = text[: self.max_chars]
         payload = self._build_payload(truncated)
         client, should_close = self._get_async_client()
@@ -495,7 +534,9 @@ class OllamaClassifier:
                         json=payload,
                         timeout=self.timeout,
                     )
-                    return self._handle_http_response(resp, len(truncated))
+                    decision = self._handle_http_response(resp, len(truncated))
+                    self._cache_put(cache_key, decision)
+                    return decision
                 except (httpx.TimeoutException, httpx.TransportError) as exc:
                     last_exc = exc
                     continue

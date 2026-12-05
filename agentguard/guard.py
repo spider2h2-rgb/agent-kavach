@@ -21,6 +21,7 @@ from agentguard.audit import (
 from agentguard.config import GuardConfig
 from agentguard.decisions import Decision, Verdict
 from agentguard.policy import PolicyEngine, PolicySet
+from agentguard.scanners.base import ScannerPlugin
 from agentguard.scanners.input_scanner import InputScanner
 from agentguard.scanners.ollama_classifier import OllamaClassifier
 from agentguard.scanners.output_scanner import OutputScanner
@@ -113,6 +114,10 @@ class Guard:
     def check_llm_ready(self) -> dict[str, Any]:
         """Ping local Ollama /api/tags and verify configured model availability."""
         return self._get_or_init_classifier().check_ready()
+
+    def register_scanner(self, plugin: ScannerPlugin) -> None:
+        """Register a custom ScannerPlugin for input scanning without modifying core code."""
+        self.input_scanner.register_plugin(plugin)
 
     def _record_session_input(
         self,

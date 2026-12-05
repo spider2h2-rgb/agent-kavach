@@ -8,10 +8,10 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 MAX_SNIPPET_LEN = 80
 
@@ -214,20 +214,66 @@ def normalize_text(text: str) -> NormalizedText:
     )
 
 
+KNOWN_HEURISTICS: frozenset[str] = frozenset(
+    {
+        "zero_width_chars",
+        "html_hidden_content",
+        "base64_injection",
+        "spaced_or_leetspeak_injection",
+        "unicode_homoglyphs",
+        "markdown_image_exfil",
+        "url_data_exfil",
+    }
+)
+
+
 class RuleDefinition(BaseModel):
     """Schema for a single YAML detection rule."""
 
-    id: str
-    description: str
-    category: str
+    id: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    category: str = Field(min_length=1)
     severity: int = Field(ge=1, le=10)
     pattern: str | None = None
     heuristic: str | None = None
+
+    @field_validator("id", "description", "category")
+    @classmethod
+    def _non_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Rule field must not be blank")
+        return v.strip()
+
+    @field_validator("pattern")
+    @classmethod
+    def _valid_regex(cls, v: str | None) -> str | None:
+        if v is not None:
+            try:
+                re.compile(v)
+            except re.error as exc:
+                raise ValueError(f"Invalid regex pattern: {exc}") from exc
+        return v
 
     @model_validator(mode="after")
     def _validate_matcher(self) -> RuleDefinition:
         if not self.pattern and not self.heuristic:
             raise ValueError(f"Rule '{self.id}' must define either 'pattern' or 'heuristic'")
+        return self
+
+
+class RuleFileSchema(BaseModel):
+    """Top-level YAML rule file schema validated on load."""
+
+    version: int = 1
+    rules: list[RuleDefinition]
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> RuleFileSchema:
+        seen: set[str] = set()
+        for r in self.rules:
+            if r.id in seen:
+                raise ValueError(f"Duplicate rule id '{r.id}' in rules file")
+            seen.add(r.id)
         return self
 
 
@@ -256,21 +302,45 @@ class RuleEngine:
             paths.extend(Path(p) for p in extra_rules_paths)
 
         self.rules: list[RuleDefinition] = []
+        self._rule_ids: set[str] = set()
         self._compiled_patterns: dict[str, re.Pattern[str]] = {}
+        self._custom_heuristics: dict[str, Callable[[NormalizedText], RuleMatch | None]] = {}
         for path in paths:
             self._load_file(path)
+
+    def register_heuristic(
+        self,
+        name: str,
+        fn: Callable[[NormalizedText], RuleMatch | None],
+    ) -> None:
+        """Register a custom callable heuristic at runtime without editing core files."""
+        self._custom_heuristics[name] = fn
+
+    def register_rule(self, rule: RuleDefinition | dict[str, Any]) -> None:
+        """Validate and register an extra rule at runtime without editing core files."""
+        parsed = rule if isinstance(rule, RuleDefinition) else RuleDefinition(**rule)
+        if parsed.id in self._rule_ids:
+            raise ValueError(f"Duplicate rule id '{parsed.id}'")
+        if (
+            parsed.heuristic
+            and parsed.heuristic not in KNOWN_HEURISTICS
+            and parsed.heuristic not in self._custom_heuristics
+        ):
+            raise ValueError(f"Unknown heuristic '{parsed.heuristic}' in rule '{parsed.id}'")
+        self.rules.append(parsed)
+        self._rule_ids.add(parsed.id)
+        if parsed.pattern:
+            self._compiled_patterns[parsed.id] = re.compile(parsed.pattern)
 
     def _load_file(self, path: Path) -> None:
         if not path.exists():
             raise FileNotFoundError(f"Rules YAML not found: {path}")
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if not isinstance(raw, dict) or "rules" not in raw or not isinstance(raw["rules"], list):
-            raise ValueError(f"Rules file {path} must contain a top-level 'rules' list")
-        for item in raw["rules"]:
-            rule = RuleDefinition(**item)
-            self.rules.append(rule)
-            if rule.pattern:
-                self._compiled_patterns[rule.id] = re.compile(rule.pattern)
+        if not isinstance(raw, dict):
+            raise ValueError(f"Rules file {path} must be a YAML mapping")
+        validated = RuleFileSchema(**raw)
+        for rule in validated.rules:
+            self.register_rule(rule)
 
     def _match_regex_rules(self, text: str) -> list[RuleMatch]:
         matches: list[RuleMatch] = []
@@ -411,6 +481,9 @@ class RuleEngine:
                     snippet=truncate_snippet(m.group(0)),
                 )
             return None
+
+        if h in self._custom_heuristics:
+            return self._custom_heuristics[h](norm)
 
         raise ValueError(f"Unknown heuristic '{h}' in rule '{rule.id}'")
 
