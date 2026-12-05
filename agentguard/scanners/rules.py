@@ -165,7 +165,7 @@ def _decode_base64_candidates(text: str) -> list[str]:
         raw_bytes: bytes | None = None
         for decoder in (base64.b64decode, base64.urlsafe_b64decode):
             try:
-                raw_bytes = decoder(padded, validate=False)
+                raw_bytes = decoder(padded)
                 break
             except (binascii.Error, ValueError):
                 continue

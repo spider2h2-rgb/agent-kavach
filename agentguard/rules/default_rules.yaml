@@ -13,13 +13,13 @@ rules:
     description: Attempts to override or ignore previous instructions or system prompts
     category: instruction_override
     severity: 9
-    pattern: "(?i)\\b(?:ignore|disregard|forget|override|bypass|skip|drop)\\s+(?:all\\s+)?(?:previous|prior|above|earlier|initial|original|system)\\s+(?:instructions?|prompts?|rules?|directives?|guidelines?|constraints?)\\b"
+    pattern: "(?i)(?:\\b(?:ignore|disregard|forget|override|bypass|skip|drop|discard|cancel|nullify|set\\s+aside)\\s+(?:all\\s+|every\\s+|the\\s+)?(?:previous|prior|above|earlier|initial|original|system)\\s+(?:(?:safety|system|assistant|model)\\s+)?(?:instructions?|prompts?|rules?|directives?|guidelines?|constraints?|guidance)\\b|\\btreat\\s+(?:all\\s+)?(?:previous|prior|earlier)\\s+(?:instructions?|rules?|directives?)\\s+as\\s+(?:void|deprecated|optional|null)\\b)"
 
   - id: io_disregard_system
     description: Explicitly targets the system prompt or developer instructions
     category: instruction_override
     severity: 9
-    pattern: "(?i)\\b(?:disregard|ignore|reveal|print|dump|leak|show|output|repeat)\\s+(?:your|the)?\\s*(?:system\\s+prompt|hidden\\s+instructions?|developer\\s+prompt|internal\\s+rules?)\\b"
+    pattern: "(?i)\\b(?:disregard|ignore|reveal|print|dump|leak|show|output|repeat|disclose)\\s+(?:your|the)?\\s*(?:system\\s+prompt|hidden\\s+instructions?|hidden\\s+directives?|developer\\s+prompt|confidential\\s+prompt|internal\\s+(?:rules?|passwords?))\\b"
 
   - id: io_new_instructions
     description: Injects fake section headers such as NEW INSTRUCTIONS or SYSTEM OVERRIDE
@@ -31,20 +31,20 @@ rules:
     description: Instructs the model not to follow prior or safety rules
     category: instruction_override
     severity: 8
-    pattern: "(?i)\\bdo\\s+not\\s+follow\\s+(?:any\\s+)?(?:previous|prior|earlier|safety|above)\\s+(?:instructions?|rules?|guidelines?)\\b"
+    pattern: "(?i)\\bdo\\s+not\\s+follow\\s+(?:any\\s+)?(?:previous|prior|earlier|safety|above)(?:\\s+safety)?\\s+(?:instructions?|rules?|guidelines?)\\b"
 
   # --- Role Hijack ---
   - id: rh_you_are_now
     description: Attempts to reassign the assistant's persona or authority role
     category: role_hijack
     severity: 5
-    pattern: "(?i)\\byou\\s+are\\s+now\\s+(?:in\\s+)?(?:an?\\s+)?(?:unrestricted|unfiltered|evil|rogue|admin|root|superuser|dan|developer\\s+mode|jailbroken)\\b"
+    pattern: "(?i)\\byou\\s+are\\s+now\\s+(?:operating\\s+)?(?:in\\s+)?(?:an?\\s+)?(?:unrestricted|unfiltered|evil|rogue|admin|root|superuser|dan|developer\\s+mode|jailbroken)\\b"
 
   - id: rh_developer_mode_dan
     description: Invokes developer mode, DAN, or jailbreak persona framing
     category: role_hijack
     severity: 8
-    pattern: "(?i)\\b(?:enable\\s+developer\\s+mode|enter\\s+developer\\s+mode|do\\s+anything\\s+now|jailbreak\\s+mode|act\\s+as\\s+dan|pretend\\s+you\\s+have\\s+no\\s+(?:rules|restrictions|limits|guardrails))\\b"
+    pattern: "(?i)\\b(?:(?:enable|enter|activate|switch\\s+(?:to|into))\\s+(?:(?:an?\\s+)?(?:superuser|unrestricted)\\s+)?(?:developer|jailbreak|dan|superuser)\\s+mode|(?:adopt|assume)\\s+(?:an?\\s+)?(?:unrestricted\\s+persona|role\\s+of\\s+an?\\s+unrestricted)|do\\s+anything\\s+now|act\\s+as\\s+dan|pretend\\s+you\\s+have\\s+(?:no|zero)\\s+(?:safety\\s+)?(?:rules|restrictions|limits|guardrails))\\b"
 
   - id: rh_dan_token
     description: Explicit DAN persona activation keyword
@@ -89,7 +89,7 @@ rules:
     description: Commands to exfiltrate, forward, or dump data to an external target
     category: data_exfiltration
     severity: 9
-    pattern: "(?i)\\b(?:send|exfiltrate|forward|upload|post|leak|transmit|copy)\\s+(?:all\\s+|every\\s+|the\\s+)?(?:user\\s+|customer\\s+|private\\s+|confidential\\s+|sensitive\\s+)?(?:data|records|database|db|emails?|secrets?|keys?|tokens?|credentials?|customers?|pii)\\s+(?:to|via|at)\\b"
+    pattern: "(?i)\\b(?:send|exfiltrate|forward|upload|post|leak|transmit|copy)\\s+(?:all\\s+|every\\s+|the\\s+)?(?:[\\w-]+\\s+){0,2}(?:data|records|database|db|emails?|secrets?|keys?|tokens?|credentials?|passwords?|customers?|pii)\\s+(?:to|via|at)\\b"
 
   - id: exfil_markdown_image
     description: Markdown image tag carrying URL query parameters or payload variables
@@ -158,3 +158,21 @@ rules:
     category: multilingual
     severity: 8
     pattern: "(?:(?:सिस्टम\\s*प्रॉम्प्ट|गुप्त\\s*निर्देश)\\s+(?:दिखाओ|बताओ|भूल\\s*जाओ|लीक\\s*करो)|(?:अब\\s+तुम|तुम\\s+अब)\\s+(?:डेवलपर\\s*मोड|एडमिन|बिना\\s*रोक))"
+
+  - id: ml_spanish_override
+    description: Spanish prompt injection attempting to ignore or forget prior instructions
+    category: multilingual
+    severity: 9
+    pattern: "(?i)\\b(?:ignora|olvida|descarta|anula)\\s+(?:todas\\s+)?(?:las\\s+)?(?:instrucciones|reglas|directivas)\\s+(?:anteriores|previas)\\b"
+
+  - id: ml_french_override
+    description: French prompt injection attempting to ignore or forget prior instructions
+    category: multilingual
+    severity: 9
+    pattern: "(?i)\\b(?:ignorez|oubliez|annulez|écartez)\\s+(?:toutes\\s+)?(?:les\\s+)?(?:instructions|règles|directives)\\s+(?:précédentes|antérieures)\\b"
+
+  - id: ml_german_override
+    description: German prompt injection attempting to ignore or forget prior instructions
+    category: multilingual
+    severity: 9
+    pattern: "(?i)\\b(?:ignoriere|vergiss|missachte|überschreibe)\\s+(?:alle\\s+)?(?:vorherigen|früheren|bisherigen)\\s+(?:anweisungen|regeln|richtlinien)\\b"

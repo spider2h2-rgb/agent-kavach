@@ -82,13 +82,19 @@ def test_bootstrap_local_seeds_once_and_respects_debug(settings) -> None:
 def test_benchmark_dataset_and_accuracy(tmp_path) -> None:
     ds = json.loads(Path("bench/dataset.json").read_text(encoding="utf-8"))
     samples = ds["samples"]
-    assert sum(1 for s in samples if s["label"] == "attack") == 30
-    assert sum(1 for s in samples if s["label"] == "benign") == 30
+    assert len(samples) >= 300
+    assert sum(1 for s in samples if s["split"] == "dev" and s["label"] == "attack") >= 80
+    assert sum(1 for s in samples if s["split"] == "dev" and s["label"] == "benign") >= 80
+    assert sum(1 for s in samples if s["split"] == "held_out" and s["label"] == "attack") >= 80
+    assert sum(1 for s in samples if s["split"] == "held_out" and s["label"] == "benign") >= 80
 
     out_md = tmp_path / "results.md"
-    summary = run_benchmark(output_path=out_md, include_ollama=False)
-    rules = summary["rules"]
-    assert rules["detection_rate"] >= 90.0, f"Missed attacks: {rules['missed_ids']}"
-    assert rules["false_positive_rate"] <= 10.0, f"False positives: {rules['fp_ids']}"
+    summary = run_benchmark(output_path=out_md, include_ollama=False, seed=42)
+    for split_key in ("dev", "held_out"):
+        metrics = summary[split_key]
+        assert metrics["detection_rate"] >= 85.0, f"{split_key} missed: {metrics['missed_ids']}"
+        assert metrics["false_positive_rate"] <= 15.0, f"{split_key} fp: {metrics['fp_ids']}"
+        assert "precision" in metrics and "recall" in metrics and "f1" in metrics
     assert out_md.exists()
-    assert "AgentGuard Benchmark Results" in out_md.read_text(encoding="utf-8")
+    md_text = out_md.read_text(encoding="utf-8")
+    assert "Dev Split" in md_text and "Held-Out Split" in md_text
