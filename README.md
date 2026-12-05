@@ -92,6 +92,8 @@ python -m venv venv
 # Windows: .\venv\Scripts\activate
 # Linux/macOS: source venv/bin/activate
 pip install -e ".[django,dev]"
+# With MySQL support:
+pip install -e ".[django,mysql,dev]"
 ```
 
 ### 2. Optional: Pull local Ollama models
@@ -130,6 +132,30 @@ agentguard validate-policy examples/policies.yaml
 agentguard check-llm
 agentguard bench --no-ollama
 ```
+
+### MySQL Database & External `user` Table Auth
+By default, AgentGuard Console uses SQLite (`db.sqlite3`). To connect Django Console to an existing MySQL database (such as `agent-kavach`) and authenticate users against its `user` table (`id`, `username`, `email`, `pass`):
+
+1. Install the MySQL extra: `pip install -e ".[django,mysql]"`.
+2. Copy `.env.example` to `.env` (never commit `.env`) and configure:
+   ```dotenv
+   DJANGO_DEBUG=true
+   AGENTGUARD_DB_ENGINE=mysql
+   MYSQL_DATABASE=agent-kavach
+   MYSQL_USER=root
+   MYSQL_PASSWORD=your-mysql-password
+   MYSQL_HOST=127.0.0.1
+   MYSQL_PORT=3306
+   ```
+3. Start your MySQL server (port `3306`), verify connectivity & schema (passwords are never printed):
+   ```bash
+   python manage.py check_mysql
+   ```
+4. Apply AgentGuard Console migrations (`AuditEvent`, `ApprovalRequest`, Django session/auth tables — the existing `user` table is unmanaged and untouched):
+   ```bash
+   python manage.py migrate
+   ```
+5. Open `http://127.0.0.1:8000/accounts/login/` and sign in with a `username` (or `email`) and `pass` from `agent-kavach.user`. PBKDF2/Argon2/bcrypt/SHA-256 hashes are supported, and legacy plaintext `pass` entries work only when `AGENTGUARD_ALLOW_LEGACY_PLAINTEXT_PASS=true` (default in `DEBUG=true`, disabled in production).
 
 ---
 
@@ -174,6 +200,12 @@ send_email("attacker@evil.com", "secret dump")  # raises GuardBlocked
 | `DJANGO_DEBUG` | `false` | Secure by default; set `true` only for local development (`start_agentguard.bat` sets `true`) |
 | `DJANGO_SECRET_KEY` | *(required in prod)* | Required at startup when `DJANGO_DEBUG=false` (rejects empty/dev/placeholder values) |
 | `DJANGO_SECURE_HSTS_SECONDS` | `31536000` | HSTS max-age when `DJANGO_DEBUG=false` (with secure cookies, `X-Frame-Options=DENY`, nosniff) |
+| `AGENTGUARD_DB_ENGINE` | `sqlite` | Console DB backend (`sqlite` or `mysql`) |
+| `MYSQL_DATABASE` | `agent-kavach` | MySQL database name when `AGENTGUARD_DB_ENGINE=mysql` |
+| `MYSQL_USER` / `MYSQL_PASSWORD` | `root` / `""` | MySQL credentials (set in `.env`, never commit) |
+| `MYSQL_HOST` / `MYSQL_PORT` | `127.0.0.1` / `3306` | MySQL host and port |
+| `AGENTGUARD_ALLOW_LEGACY_PLAINTEXT_PASS` | `true` in `DEBUG`, `false` in prod | Allow legacy plaintext matches in external `user.pass` column |
+| `AGENTGUARD_UPGRADE_LEGACY_PASSWORDS` | `false` | Upgrade matched legacy plaintext `user.pass` rows to PBKDF2 in-place |
 
 ### Adding Custom Rules (No Code Changes)
 Create a YAML file and pass its path via `GuardConfig(extra_rules_paths=["my_rules.yaml"])` or `AGENTGUARD_EXTRA_RULES`:

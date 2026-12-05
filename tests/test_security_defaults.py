@@ -12,8 +12,9 @@ from django.test import Client
 
 def _import_settings_with_env(extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
-    for key in ("DJANGO_DEBUG", "DJANGO_SECRET_KEY", "DJANGO_SETTINGS_MODULE"):
+    for key in ("DJANGO_DEBUG", "DJANGO_SECRET_KEY", "DJANGO_SETTINGS_MODULE", "AGENTGUARD_DB_ENGINE"):
         env.pop(key, None)
+    env.setdefault("AGENTGUARD_LOAD_DOTENV", "false")
     env.update(extra_env)
     code = (
         "import guardsite.settings as s\n"

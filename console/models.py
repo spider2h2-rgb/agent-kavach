@@ -7,6 +7,24 @@ from django.db import models
 from django.utils import timezone
 
 
+class KavachUser(models.Model):
+    """Unmanaged mapping to the existing MySQL `user` table (id, username, email, pass)."""
+
+    id = models.AutoField(primary_key=True)
+    username = models.CharField(max_length=150, unique=True)
+    email = models.EmailField(max_length=254, null=True, blank=True, default="")
+    password_value = models.CharField(max_length=255, db_column="pass")
+
+    class Meta:
+        db_table = "user"
+        managed = False
+        verbose_name = "Kavach User"
+        verbose_name_plural = "Kavach Users"
+
+    def __str__(self) -> str:
+        return f"{self.username} ({self.email})" if self.email else self.username
+
+
 class AuditEvent(models.Model):
     """Persisted audit trail for every input scan and tool-call decision."""
 

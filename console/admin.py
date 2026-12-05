@@ -2,7 +2,15 @@
 
 from django.contrib import admin
 
-from console.models import ApprovalRequest, AuditEvent
+from console.models import ApprovalRequest, AuditEvent, KavachUser
+
+
+@admin.register(KavachUser)
+class KavachUserAdmin(admin.ModelAdmin):
+    list_display = ("id", "username", "email")
+    search_fields = ("username", "email")
+    exclude = ("password_value",)
+    readonly_fields = ("id",)
 
 
 @admin.register(AuditEvent)

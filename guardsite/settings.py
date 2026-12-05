@@ -9,6 +9,27 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+
+def _load_dotenv(env_path: Path) -> None:
+    """Load key=value pairs from a local .env file without overriding real env vars."""
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+            value = value[1:-1]
+        if key:
+            os.environ.setdefault(key, value)
+
+
+if os.environ.get("AGENTGUARD_LOAD_DOTENV", "true").strip().lower() in {"1", "true", "yes", "on"}:
+    _dotenv_file = BASE_DIR / ".env"
+    if _dotenv_file.is_file():
+        _load_dotenv(_dotenv_file)
+
 _DEV_FALLBACK_SECRET_KEY = "agentguard-dev-only-change-in-production-9f8a7b6c5d4e3f2a1b"
 _PLACEHOLDER_PREFIXES = ("replace-with-", "change-me", "changeme", "your-secret")
 
@@ -71,13 +92,57 @@ TEMPLATES = [
 WSGI_APPLICATION = "guardsite.wsgi.application"
 ASGI_APPLICATION = "guardsite.asgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.environ.get("AGENTGUARD_DB_PATH", str(BASE_DIR / "db.sqlite3")),
-        "OPTIONS": {"timeout": 20},
+def _configure_mysql_driver() -> None:
+    """Ensure Django's MySQL backend can load either mysqlclient (MySQLdb) or PyMySQL."""
+    try:
+        import MySQLdb  # noqa: F401
+    except ImportError:
+        try:
+            import pymysql
+        except ImportError as exc:
+            raise ImproperlyConfigured(
+                "MySQL backend requires PyMySQL or mysqlclient. Install with: pip install -e '.[django,mysql]'"
+            ) from exc
+        pymysql.version_info = (2, 2, 7, "final", 0)
+        pymysql.install_as_MySQLdb()
+
+
+AGENTGUARD_DB_ENGINE = os.environ.get("AGENTGUARD_DB_ENGINE", "sqlite").strip().lower()
+
+if AGENTGUARD_DB_ENGINE == "mysql":
+    _configure_mysql_driver()
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.mysql",
+            "NAME": os.environ.get("MYSQL_DATABASE", "agent-kavach"),
+            "USER": os.environ.get("MYSQL_USER", "root"),
+            "PASSWORD": os.environ.get("MYSQL_PASSWORD", ""),
+            "HOST": os.environ.get("MYSQL_HOST", "127.0.0.1"),
+            "PORT": os.environ.get("MYSQL_PORT", "3306"),
+            "CONN_MAX_AGE": int(os.environ.get("MYSQL_CONN_MAX_AGE", "60")),
+            "OPTIONS": {
+                "charset": "utf8mb4",
+                "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
+            },
+        }
     }
-}
+elif AGENTGUARD_DB_ENGINE == "sqlite":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": os.environ.get("AGENTGUARD_DB_PATH", str(BASE_DIR / "db.sqlite3")),
+            "OPTIONS": {"timeout": 20},
+        }
+    }
+else:
+    raise ImproperlyConfigured(
+        f"Unsupported AGENTGUARD_DB_ENGINE: {AGENTGUARD_DB_ENGINE!r}. Use 'sqlite' or 'mysql'."
+    )
+
+AUTHENTICATION_BACKENDS = [
+    "console.auth_backend.KavachUserBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -142,4 +207,17 @@ AGENTGUARD_API_RATE_LIMIT = (
 AGENTGUARD_LOGIN_RATE_LIMIT = (
     int(os.environ.get("AGENTGUARD_LOGIN_RATE_MAX", "10")),
     int(os.environ.get("AGENTGUARD_LOGIN_RATE_WINDOW", "300")),
+)
+_allow_legacy_default = "true" if DEBUG else "false"
+AGENTGUARD_ALLOW_LEGACY_PLAINTEXT_PASS = (
+    os.environ.get("AGENTGUARD_ALLOW_LEGACY_PLAINTEXT_PASS", _allow_legacy_default)
+    .strip()
+    .lower()
+    in {"1", "true", "yes", "on"}
+)
+AGENTGUARD_UPGRADE_LEGACY_PASSWORDS = (
+    os.environ.get("AGENTGUARD_UPGRADE_LEGACY_PASSWORDS", "false")
+    .strip()
+    .lower()
+    in {"1", "true", "yes", "on"}
 )
