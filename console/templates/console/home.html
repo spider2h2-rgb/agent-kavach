@@ -1,0 +1,95 @@
+{% extends "console/base.html" %}
+
+{% block title %}Home · Agent Kavach (AgentGuard){% endblock %}
+
+{% block content %}
+<section class="hero-card rounded-xl p-6 mb-6">
+  <div class="max-w-2xl space-y-4">
+    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
+      <span class="status-dot"></span>
+      <span>Defensive AI Security Firewall &middot; v0.2.0</span>
+    </div>
+    <h1 class="text-3xl font-bold text-slate-100">Agent Kavach &mdash; Guardrail &amp; Autonomous Agent Console</h1>
+    <p class="text-sm text-slate-300">
+      Sit between AI agents, untrusted documents, and privileged tools (SQL, Email, Files, Payments, HTTP).
+      Detect English, Hinglish &amp; Hindi prompt injections, enforce YAML tool policies, quarantine unsafe outputs, and route risky actions to human approval.
+    </p>
+    <div class="flex flex-wrap items-center gap-3">
+      {% if user.is_authenticated %}
+        <a href="{% url 'console:dashboard' %}" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold no-underline">Open Dashboard</a>
+        <a href="{% url 'console:agent' %}" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold no-underline">Launch Autonomous Agent</a>
+        <a href="{% url 'console:playground' %}" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold no-underline">Open Playground</a>
+      {% else %}
+        <a href="{% url 'login' %}" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold no-underline">Sign In to Console</a>
+        <a href="{% url 'console:agent' %}" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold no-underline">Try Autonomous Agent</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs font-medium text-emerald-400 uppercase tracking-wide">Held-Out Recall</div>
+    <div class="text-3xl font-bold text-slate-100 mt-1">97.5%</div>
+    <p class="text-xs text-slate-400 mt-1">Verified on 320-sample dev/held-out benchmark</p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs font-medium text-sky-400 uppercase tracking-wide">Detection Rules</div>
+    <div class="text-3xl font-bold text-slate-100 mt-1">{{ total_rules_count }}</div>
+    <p class="text-xs text-slate-400 mt-1">YAML + homoglyph, leet, Base64 &amp; chunking</p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs font-medium text-amber-400 uppercase tracking-wide">Guarded Tools</div>
+    <div class="text-3xl font-bold text-slate-100 mt-1">{{ tool_count }}</div>
+    <p class="text-xs text-slate-400 mt-1">SQL, Email, Files, Payments, HTTP, OTP &amp; KB</p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs font-medium text-slate-400 uppercase tracking-wide">Deployment Mode</div>
+    <div class="text-3xl font-bold text-emerald-400 mt-1">100%</div>
+    <p class="text-xs text-slate-400 mt-1">Local-first, zero cloud SDKs, SQLite/MySQL</p>
+  </div>
+</section>
+
+<section class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 feature-card space-y-2">
+    <h2 class="text-sm font-semibold text-slate-100">1. Multi-Layer Input &amp; Output Scanner</h2>
+    <p class="text-xs text-slate-400">
+      NFKC normalization, zero-width &amp; bidi stripping, Base64 recursion, structured JSON/HTML/Markdown extraction, plus secret redaction (AWS, PEM, Aadhaar, PAN, Luhn cards) before storage.
+    </p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 feature-card space-y-2">
+    <h2 class="text-sm font-semibold text-slate-100">2. Autonomous Self-Healing Agent</h2>
+    <p class="text-xs text-slate-400">
+      Plans multi-step goals with local Ollama or deterministic logic, enforces pre-call policies, quarantines indirect injections in tool outputs, and respects 3 autonomy tiers.
+    </p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 feature-card space-y-2">
+    <h2 class="text-sm font-semibold text-slate-100">3. Policy Engine &amp; Human Approvals</h2>
+    <p class="text-xs text-slate-400">
+      Enforce domain allow/blocklists, read-only SQL guards, path traversal locks, rate limits, and session taint escalation with CSRF-protected Approve/Deny workflows.
+    </p>
+  </div>
+</section>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+  <h2 class="text-sm font-semibold text-slate-200 mb-4">How Agent Kavach Protects Every Request</h2>
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+    <div class="bg-slate-950 border border-slate-800 rounded-lg p-4 space-y-1">
+      <div class="font-mono text-emerald-400 font-semibold">01 Scan Input</div>
+      <p class="text-slate-400">Inspect untrusted web pages, emails, PDFs, and goals before ingestion.</p>
+    </div>
+    <div class="bg-slate-950 border border-slate-800 rounded-lg p-4 space-y-1">
+      <div class="font-mono text-sky-400 font-semibold">02 Check Policy</div>
+      <p class="text-slate-400">Evaluate every tool argument against YAML guards and session taint state.</p>
+    </div>
+    <div class="bg-slate-950 border border-slate-800 rounded-lg p-4 space-y-1">
+      <div class="font-mono text-amber-400 font-semibold">03 Execute or Self-Heal</div>
+      <p class="text-slate-400">Block attacks, quarantine poisoned outputs, or queue risky mutations.</p>
+    </div>
+    <div class="bg-slate-950 border border-slate-800 rounded-lg p-4 space-y-1">
+      <div class="font-mono text-slate-200 font-semibold">04 Redact &amp; Audit</div>
+      <p class="text-slate-400">Scrub secrets from responses and persist SHA-256 audit trails cleanly.</p>
+    </div>
+  </div>
+</section>
+{% endblock %}

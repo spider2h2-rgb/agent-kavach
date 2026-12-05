@@ -29,11 +29,11 @@ if errorlevel 1 (
 )
 
 echo.
-echo [AgentGuard] Starting server at http://127.0.0.1:8000/
+echo [AgentGuard] Starting server at http://127.0.0.1:8000/home/
 echo [AgentGuard] Press Ctrl+C in this window to stop AgentGuard.
 echo.
 
-start /b "" cmd /c "timeout /t 2 /nobreak >nul && start http://127.0.0.1:8000/"
+start /b "" cmd /c "timeout /t 2 /nobreak >nul && start http://127.0.0.1:8000/home/"
 venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 if errorlevel 1 (
     pause

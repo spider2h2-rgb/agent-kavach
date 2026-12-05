@@ -7,7 +7,8 @@ from console import views
 app_name = "console"
 
 urlpatterns = [
-    # Dashboard UI
+    # Public Home & Dashboard UI
+    path("home/", views.home, name="home"),
     path("", views.dashboard, name="dashboard"),
     path("events/", views.events_list, name="events"),
     path("events/<int:event_id>/", views.event_detail, name="event_detail"),

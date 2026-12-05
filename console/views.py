@@ -472,6 +472,28 @@ def api_health(request: HttpRequest) -> JsonResponse:
 # ---------------------------------------------------------------------------
 
 
+@require_GET
+def home(request: HttpRequest) -> HttpResponse:
+    guard = _build_guard()
+    total_rules_count = len(guard.input_scanner.rule_engine.rules)
+    tool_count = len(guard.policy_engine.policy_set.tools)
+    pending_count = (
+        ApprovalRequest.objects.filter(status=ApprovalRequest.STATUS_PENDING).count()
+        if request.user.is_authenticated
+        else 0
+    )
+    return render(
+        request,
+        "console/home.html",
+        {
+            "active_nav": "home",
+            "total_rules_count": total_rules_count,
+            "tool_count": tool_count,
+            "pending_approvals_count": pending_count,
+        },
+    )
+
+
 @login_required
 @require_GET
 def dashboard(request: HttpRequest) -> HttpResponse:
