@@ -83,7 +83,6 @@
 ### One-Click Launch (Windows / macOS / Linux)
 - **Windows**: Double-click [`start_agentguard.bat`](start_agentguard.bat) — automatically creates `venv` if missing, runs migrations, creates the local dev superuser (`admin` / `admin123` when `DEBUG=True`, with zero demo data), opens `http://127.0.0.1:8000/`, and starts the Django server.
 - **Linux / macOS**: Run `./start_agentguard.sh`.
-- **Docker**: Run `docker compose up --build` (or `docker compose --profile ollama up --build` to include local Ollama).
 
 ### Manual Setup
 ### 1. Install dependencies
