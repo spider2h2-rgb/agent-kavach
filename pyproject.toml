@@ -21,7 +21,7 @@ django = [
 ]
 mysql = [
     "PyMySQL>=1.1,<2.0",
-    "cryptography>=42.0,<47.0",
+    "cryptography>=42.0,<52.0",
 ]
 dev = [
     "pytest>=8.0,<10.0",
